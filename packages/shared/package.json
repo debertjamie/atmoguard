@@ -1,0 +1,24 @@
+{
+  "name": "@atmoguard/shared",
+  "version": "0.1.0",
+  "description": "Kontrak API (skema zod + tipe) dan util AQI/ISPU bersama untuk frontend, backend, dan functions AtmoGuard.",
+  "private": true,
+  "type": "commonjs",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vitest": "^3.2.0"
+  }
+}
