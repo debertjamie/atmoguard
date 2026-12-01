@@ -1,0 +1,37 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly, day: monday, timezone: Asia/Jakarta }
+    open-pull-requests-limit: 5
+    groups:
+      next-react:
+        patterns: ['next', 'react', 'react-dom', '@types/react*']
+      tooling:
+        dependency-type: development
+        update-types: [minor, patch]
+      runtime-minor:
+        dependency-type: production
+        update-types: [minor, patch]
+    commit-message: { prefix: 'chore(deps)' }
+
+  - package-ecosystem: pip
+    directory: /apps/ml
+    schedule: { interval: weekly, day: monday, timezone: Asia/Jakarta }
+    groups:
+      python:
+        update-types: [minor, patch]
+    commit-message: { prefix: 'chore(deps-ml)' }
+
+  - package-ecosystem: docker
+    directories: ['/apps/frontend', '/apps/backend', '/apps/ml']
+    schedule: { interval: weekly }
+    commit-message: { prefix: 'chore(docker)' }
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions:
+        patterns: ['*']
+    commit-message: { prefix: 'ci' }
