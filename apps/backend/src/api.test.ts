@@ -2,21 +2,28 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import {
+  CheckinRecordSchema,
   CurrentAqiResponseSchema,
   ErrorResponseSchema,
   FavoriteSchema,
   FavoritesResponseSchema,
   ForecastResponseSchema,
+  HazeResponseSchema,
   HealthResponseSchema,
   LocationSearchResponseSchema,
+  PersonalThresholdResponseSchema,
+  PlanResponseSchema,
   ProfileSchema,
   RecommendationResponseSchema,
+  SchoolStatusResponseSchema,
 } from "@atmoguard/shared";
 import { createApp } from "./app";
+import { resetCheckinStoreForTest } from "./services/checkinService";
 import { resetMeStoreForTest } from "./services/meService";
 
 async function withServer(fn: (baseUrl: string) => Promise<void>) {
   resetMeStoreForTest();
+  resetCheckinStoreForTest();
   const app = createApp({
     verifyToken: async (token) =>
       token === "valid-token" ? { id: "user-123", email: "aufa@example.com" } : null,
@@ -171,5 +178,71 @@ test("Protected /me/favorites supports CRUD and 409 conflict", async () => {
       headers: { Authorization: "Bearer valid-token" },
     });
     assert.equal(delRes.status, 204);
+  });
+});
+
+test("Sprint 3 endpoints (/haze, /plan, /schools/:id/status) return valid contracts and edge cache headers", async () => {
+  await withServer(async (baseUrl) => {
+    const hazeRes = await fetch(`${baseUrl}/api/v1/haze?lat=-2.21&lon=113.91`);
+    assert.equal(hazeRes.status, 200);
+    assert.match(hazeRes.headers.get("cache-control") ?? "", /s-maxage=300/);
+    assert.equal(HazeResponseSchema.safeParse(await hazeRes.json()).success, true);
+
+    const planRes = await fetch(`${baseUrl}/api/v1/plan/1`);
+    assert.equal(planRes.status, 200);
+    assert.equal(PlanResponseSchema.safeParse(await planRes.json()).success, true);
+
+    const schoolRes = await fetch(`${baseUrl}/api/v1/schools/1/status`);
+    assert.equal(schoolRes.status, 200);
+    assert.equal(
+      SchoolStatusResponseSchema.safeParse(await schoolRes.json()).success,
+      true,
+    );
+  });
+});
+
+test("Protected /me/checkins supports idempotency and updates /me/threshold sample count", async () => {
+  await withServer(async (baseUrl) => {
+    const headers = {
+      Authorization: "Bearer valid-token",
+      "Content-Type": "application/json",
+    };
+
+    const payload = {
+      locationId: 1,
+      symptoms: ["sesak"],
+      inhalerUsed: true,
+      idempotencyKey: "offline-sync-001",
+    };
+
+    const firstRes = await fetch(`${baseUrl}/api/v1/me/checkins`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    });
+    assert.equal(firstRes.status, 201);
+    const firstJson = await firstRes.json();
+    assert.equal(CheckinRecordSchema.safeParse(firstJson).success, true);
+
+    // Duplicate retry with same idempotencyKey returns 200 and same record ID
+    const retryRes = await fetch(`${baseUrl}/api/v1/me/checkins`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    });
+    assert.equal(retryRes.status, 200);
+    const retryJson = await retryRes.json();
+    assert.equal(retryJson.id, firstJson.id);
+
+    const thresholdRes = await fetch(`${baseUrl}/api/v1/me/threshold`, {
+      headers: { Authorization: "Bearer valid-token" },
+    });
+    assert.equal(thresholdRes.status, 200);
+    const thresholdJson = await thresholdRes.json();
+    assert.equal(
+      PersonalThresholdResponseSchema.safeParse(thresholdJson).success,
+      true,
+    );
+    assert.equal(thresholdJson.nSamples, 1);
   });
 });

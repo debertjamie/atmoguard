@@ -221,6 +221,114 @@ export const FavoritesResponseSchema = z.object({
 });
 export type FavoritesResponse = z.infer<typeof FavoritesResponseSchema>;
 
+// --- Haze ETA (FR7) ---
+
+export const HazeConfidenceSchema = z.enum(["low", "medium", "high"]);
+
+export const HazeEventSchema = z.object({
+  id: z.number().int().positive(),
+  hotspotLatitude: z.number(),
+  hotspotLongitude: z.number(),
+  distanceKm: z.number().nonnegative(),
+  etaAt: z.string().datetime(),
+  expectedPm25: z.number().nonnegative(),
+  confidence: HazeConfidenceSchema,
+  summary: z.string(),
+});
+export type HazeEvent = z.infer<typeof HazeEventSchema>;
+
+export const HazeResponseSchema = z.object({
+  lat: z.number(),
+  lon: z.number(),
+  events: z.array(HazeEventSchema),
+});
+export type HazeResponse = z.infer<typeof HazeResponseSchema>;
+
+// --- Activity Windows / Plan (FR9) ---
+
+export const ActivityWindowStatusSchema = z.enum([
+  "safe",
+  "caution",
+  "avoid",
+]);
+
+export const ActivityWindowSchema = z.object({
+  activity: z.string(),
+  startAt: z.string().datetime(),
+  endAt: z.string().datetime(),
+  status: ActivityWindowStatusSchema,
+  advice: z.string(),
+});
+export type ActivityWindow = z.infer<typeof ActivityWindowSchema>;
+
+export const PlanQuerySchema = z.object({
+  activities: z.string().optional(),
+});
+
+export const PlanResponseSchema = z.object({
+  locationId: z.number().int().positive(),
+  date: z.string(),
+  windows: z.array(ActivityWindowSchema),
+});
+export type PlanResponse = z.infer<typeof PlanResponseSchema>;
+
+// --- Symptom Check-in & Personal Threshold (FR8) ---
+
+export const SymptomTypeSchema = z.enum([
+  "sesak",
+  "batuk",
+  "mata_perih",
+  "tenggorokan_gatal",
+  "tidak_ada",
+]);
+
+export const CreateCheckinSchema = z.object({
+  locationId: z.number().int().positive(),
+  symptoms: z.array(SymptomTypeSchema).min(1),
+  inhalerUsed: z.boolean().default(false),
+  idempotencyKey: z.string().min(1).max(100).optional(),
+});
+export type CreateCheckin = z.infer<typeof CreateCheckinSchema>;
+
+export const CheckinRecordSchema = z.object({
+  id: z.number().int().positive(),
+  locationId: z.number().int().positive(),
+  checkedAt: z.string().datetime(),
+  symptoms: z.array(SymptomTypeSchema),
+  inhalerUsed: z.boolean(),
+  exposurePm2524h: z.number().nullable(),
+});
+export type CheckinRecord = z.infer<typeof CheckinRecordSchema>;
+
+export const PersonalThresholdResponseSchema = z.object({
+  pm25Threshold: z.number().positive(),
+  nSamples: z.number().int().nonnegative(),
+  isPersonalized: z.boolean(),
+  updatedAt: z.string().datetime(),
+});
+export type PersonalThresholdResponse = z.infer<
+  typeof PersonalThresholdResponseSchema
+>;
+
+// --- School Mode (FR10) ---
+
+export const SchoolActivityDecisionSchema = z.enum([
+  "boleh",
+  "batasi",
+  "pindah_ke_dalam",
+]);
+
+export const SchoolStatusResponseSchema = z.object({
+  schoolId: z.number().int().positive(),
+  schoolName: z.string(),
+  forDate: z.string(),
+  slot: z.enum(["pagi", "siang"]),
+  status: SchoolActivityDecisionSchema,
+  reason: z.string(),
+  aqi: z.number().int().min(0),
+});
+export type SchoolStatusResponse = z.infer<typeof SchoolStatusResponseSchema>;
+
 // --- Route Param Helpers ---
 
 export const LocationIdParamSchema = z.object({
@@ -241,8 +349,13 @@ export const endpoints = {
   forecast: (locationId: number | string) => `/api/v1/forecast/${locationId}`,
   recommendations: (locationId: number | string) =>
     `/api/v1/recommendations/${locationId}`,
+  haze: "/api/v1/haze",
+  plan: (locationId: number | string) => `/api/v1/plan/${locationId}`,
   meProfile: "/api/v1/me/profile",
   meFavorites: "/api/v1/me/favorites",
   meFavoriteItem: (locationId: number | string) =>
     `/api/v1/me/favorites/${locationId}`,
+  meCheckins: "/api/v1/me/checkins",
+  meThreshold: "/api/v1/me/threshold",
+  schoolStatus: (id: number | string) => `/api/v1/schools/${id}/status`,
 } as const;

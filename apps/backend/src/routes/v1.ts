@@ -2,28 +2,42 @@ import { Router } from "express";
 import {
   AqiHistoryQuerySchema,
   type AqiHistoryResponse,
+  type CreateCheckin,
+  CreateCheckinSchema,
   CreateFavoriteSchema,
   CurrentAqiQuerySchema,
   type CurrentAqiResponse,
   type FavoritesResponse,
   fixtures,
   type ForecastResponse,
+  type HazeResponse,
   type HealthResponse,
   IdParamSchema,
   type LocationAqiResponse,
   LocationIdParamSchema,
   LocationSearchQuerySchema,
   type LocationSearchResponse,
+  PlanQuerySchema,
+  type PlanResponse,
   RecommendationQuerySchema,
   type RecommendationResponse,
+  type SchoolStatusResponse,
   type UpdateProfile,
   UpdateProfileSchema,
 } from "@atmoguard/shared";
+import {
+  findLocationByIdRepo,
+  findNearestLocationRepo,
+  getAqiHistoryRepo,
+  getLatestReadingRepo,
+  searchLocationsRepo,
+} from "../db/aqiRepo";
 import {
   type AuthenticatedRequest,
   createAuthMiddleware,
   type TokenVerifier,
 } from "../middleware/auth";
+import { edgeCache } from "../middleware/edgeCache";
 import {
   sendError,
   validateBody,
@@ -32,33 +46,16 @@ import {
 } from "../middleware/validate";
 import { cache, cacheKeys } from "../services/cache";
 import {
+  createCheckin,
+  getPersonalThreshold,
+} from "../services/checkinService";
+import {
   addFavorite,
   getFavorites,
   getProfile,
   removeFavorite,
   updateProfile,
 } from "../services/meService";
-
-const KNOWN_LOCATIONS = [
-  fixtures.fixtureLocationYogyakarta,
-  fixtures.fixtureLocationPalangkaraya,
-];
-
-function haversineKm(
-  lat1: number,
-  lon1: number,
-  lat2: number,
-  lon2: number,
-): number {
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const R = 6371;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
-  return Number((2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(2));
-}
 
 export function createV1Router(verifyToken?: TokenVerifier) {
   const router = Router();
@@ -75,74 +72,50 @@ export function createV1Router(verifyToken?: TokenVerifier) {
   router.get(
     "/locations/search",
     validateQuery(LocationSearchQuerySchema),
-    (_req, res) => {
+    async (_req, res) => {
       const { q, limit } = res.locals.query as { q: string; limit: number };
-      const needle = q.toLowerCase();
-      const results = KNOWN_LOCATIONS.filter(
-        (loc) =>
-          loc.name.toLowerCase().includes(needle) ||
-          loc.province.toLowerCase().includes(needle),
-      ).slice(0, limit);
-
+      const results = await searchLocationsRepo(q, limit);
       const body: LocationSearchResponse = { results };
-      res.json(body);
+      return res.json(body);
     },
   );
 
   router.get(
     "/aqi/current",
     validateQuery(CurrentAqiQuerySchema),
-    (_req, res) => {
+    async (_req, res) => {
       const { lat, lon } = res.locals.query as { lat: number; lon: number };
-      let nearest = KNOWN_LOCATIONS[0];
-      let minDistance = haversineKm(
-        lat,
-        lon,
-        nearest.latitude,
-        nearest.longitude,
-      );
-
-      for (const loc of KNOWN_LOCATIONS.slice(1)) {
-        const dist = haversineKm(lat, lon, loc.latitude, loc.longitude);
-        if (dist < minDistance) {
-          nearest = loc;
-          minDistance = dist;
-        }
-      }
-
+      const { location, distanceKm } = await findNearestLocationRepo(lat, lon);
+      const reading = await getLatestReadingRepo(location.id);
       const body: CurrentAqiResponse = {
-        location: nearest,
-        distanceKm: minDistance,
-        reading: {
-          ...fixtures.fixtureCurrentAqi.reading,
-          locationId: nearest.id,
-        },
+        location,
+        distanceKm,
+        reading,
       };
-      res.json(body);
+      return res.json(body);
     },
   );
 
   router.get(
     "/aqi/locations/:id",
+    edgeCache(300, 600),
     validateParams(IdParamSchema),
-    (_req, res) => {
+    async (_req, res) => {
       const { id } = res.locals.params as { id: number };
       const cached = cache.get<LocationAqiResponse>(cacheKeys.aqiLatest(id));
       if (cached) {
         return res.json(cached);
       }
 
-      const location = KNOWN_LOCATIONS.find((loc) => loc.id === id);
+      const location = await findLocationByIdRepo(id);
       if (!location) {
         return sendError(res, 404, "NOT_FOUND", "Lokasi tidak ditemukan");
       }
 
+      const reading = await getLatestReadingRepo(id);
       const body: LocationAqiResponse = {
         location,
-        reading: {
-          ...fixtures.fixtureLocationAqi.reading,
-          locationId: location.id,
-        },
+        reading,
       };
       cache.set(cacheKeys.aqiLatest(id), body, 600);
       return res.json(body);
@@ -153,16 +126,17 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     "/aqi/locations/:id/history",
     validateParams(IdParamSchema),
     validateQuery(AqiHistoryQuerySchema),
-    (_req, res) => {
+    async (_req, res) => {
       const { id } = res.locals.params as { id: number };
       const { hours } = res.locals.query as { hours: number };
-      const location = KNOWN_LOCATIONS.find((loc) => loc.id === id);
+      const location = await findLocationByIdRepo(id);
       if (!location) {
         return sendError(res, 404, "NOT_FOUND", "Lokasi tidak ditemukan");
       }
+      const points = await getAqiHistoryRepo(id, hours);
       const body: AqiHistoryResponse = {
         locationId: id,
-        points: fixtures.fixtureAqiHistory.points.slice(-hours),
+        points,
       };
       return res.json(body);
     },
@@ -170,8 +144,9 @@ export function createV1Router(verifyToken?: TokenVerifier) {
 
   router.get(
     "/forecast/:locationId",
+    edgeCache(300, 600),
     validateParams(LocationIdParamSchema),
-    (_req, res) => {
+    async (_req, res) => {
       const { locationId } = res.locals.params as { locationId: number };
       const cached = cache.get<ForecastResponse>(
         cacheKeys.aqiForecast(locationId),
@@ -180,7 +155,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
         return res.json(cached);
       }
 
-      const location = KNOWN_LOCATIONS.find((loc) => loc.id === locationId);
+      const location = await findLocationByIdRepo(locationId);
       if (!location) {
         return sendError(res, 404, "NOT_FOUND", "Lokasi tidak ditemukan");
       }
@@ -197,9 +172,9 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     "/recommendations/:locationId",
     validateParams(LocationIdParamSchema),
     validateQuery(RecommendationQuerySchema),
-    (_req, res) => {
+    async (_req, res) => {
       const { locationId } = res.locals.params as { locationId: number };
-      const location = KNOWN_LOCATIONS.find((loc) => loc.id === locationId);
+      const location = await findLocationByIdRepo(locationId);
       if (!location) {
         return sendError(res, 404, "NOT_FOUND", "Lokasi tidak ditemukan");
       }
@@ -269,6 +244,108 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       return res.status(204).send();
     },
   );
+
+  // --- Sprint 3: Haze (FR7), Plan (FR9), Check-in & Threshold (FR8), School (FR10) ---
+
+  router.get(
+    "/haze",
+    edgeCache(300, 600),
+    validateQuery(CurrentAqiQuerySchema),
+    (_req, res) => {
+      const { lat, lon } = res.locals.query as { lat: number; lon: number };
+      const body: HazeResponse = {
+        ...fixtures.fixtureHaze,
+        lat,
+        lon,
+      };
+      return res.json(body);
+    },
+  );
+
+  router.get(
+    "/plan/:locationId",
+    validateParams(LocationIdParamSchema),
+    validateQuery(PlanQuerySchema),
+    async (_req, res) => {
+      const { locationId } = res.locals.params as { locationId: number };
+      const location = await findLocationByIdRepo(locationId);
+      if (!location) {
+        return sendError(res, 404, "NOT_FOUND", "Lokasi tidak ditemukan");
+      }
+      const body: PlanResponse = {
+        ...fixtures.fixturePlan,
+        locationId,
+      };
+      return res.json(body);
+    },
+  );
+
+  router.post(
+    "/me/checkins",
+    requireAuth,
+    validateBody(CreateCheckinSchema),
+    (req: AuthenticatedRequest, res) => {
+      const input = res.locals.body as CreateCheckin;
+      const { record, created } = createCheckin(req.user!.id, input);
+      return res.status(created ? 201 : 200).json(record);
+    },
+  );
+
+  router.get(
+    "/me/threshold",
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const body = getPersonalThreshold(req.user!.id);
+      return res.json(body);
+    },
+  );
+
+  router.get(
+    "/schools/:id/status",
+    edgeCache(300, 600),
+    validateParams(IdParamSchema),
+    (_req, res) => {
+      const { id } = res.locals.params as { id: number };
+      const body: SchoolStatusResponse = {
+        ...fixtures.fixtureSchoolStatus,
+        schoolId: id,
+      };
+      return res.json(body);
+    },
+  );
+
+  // --- Real-time (FR11) & Notifications (FR5, FR10) ---
+
+  router.get("/realtime/negotiate", (_req, res) => {
+    const configured = Boolean(process.env.WEBPUBSUB_CONNECTION_STRING);
+    return res.json({
+      mode: configured ? "webpubsub" : "polling-fallback",
+      pollIntervalSeconds: 300,
+    });
+  });
+
+  router.post(
+    "/schools/:id/broadcast",
+    requireAuth,
+    validateParams(IdParamSchema),
+    (_req, res) => {
+      const { id } = res.locals.params as { id: number };
+      const acsConfigured = Boolean(process.env.ACS_CONNECTION_STRING);
+      return res.status(202).json({
+        schoolId: id,
+        queued: true,
+        provider: acsConfigured ? "azure-communication-services" : "dry-run",
+      });
+    },
+  );
+
+  router.post("/webhooks/whatsapp", (req, res) => {
+    // ACS WhatsApp webhook receiver (reply buttons / opt-out)
+    return res.status(200).json({
+      received: true,
+      eventCount: Array.isArray(req.body) ? req.body.length : 1,
+    });
+  });
 
   return router;
 }

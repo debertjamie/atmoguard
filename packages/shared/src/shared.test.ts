@@ -9,9 +9,13 @@ import {
   CurrentAqiResponseSchema,
   fixtures,
   ForecastResponseSchema,
+  HazeResponseSchema,
   LocationSearchQuerySchema,
+  PersonalThresholdResponseSchema,
+  PlanResponseSchema,
   ProfileSchema,
   RecommendationResponseSchema,
+  SchoolStatusResponseSchema,
 } from "./index";
 
 test("categoryForAqi maps thresholds accurately", () => {
@@ -64,4 +68,15 @@ test("fixtures conform to their Zod schemas", () => {
     true,
   );
   assert.equal(ProfileSchema.safeParse(fixtures.fixtureProfile).success, true);
+  assert.equal(HazeResponseSchema.safeParse(fixtures.fixtureHaze).success, true);
+  assert.equal(PlanResponseSchema.safeParse(fixtures.fixturePlan).success, true);
+  assert.equal(
+    PersonalThresholdResponseSchema.safeParse(fixtures.fixturePersonalThreshold)
+      .success,
+    true,
+  );
+  assert.equal(
+    SchoolStatusResponseSchema.safeParse(fixtures.fixtureSchoolStatus).success,
+    true,
+  );
 });

@@ -3,11 +3,15 @@ import type {
   CurrentAqiResponse,
   FavoritesResponse,
   ForecastResponse,
+  HazeResponse,
   Location,
   LocationAqiResponse,
   LocationSearchResponse,
+  PersonalThresholdResponse,
+  PlanResponse,
   Profile,
   RecommendationResponse,
+  SchoolStatusResponse,
 } from "./schemas";
 
 export const fixtureLocationYogyakarta: Location = {
@@ -144,6 +148,61 @@ export const fixtureFavorites: FavoritesResponse = {
   ],
 };
 
+export const fixtureHaze: HazeResponse = {
+  lat: -2.2136,
+  lon: 113.9108,
+  events: [
+    {
+      id: 1,
+      hotspotLatitude: -2.65,
+      hotspotLongitude: 114.25,
+      distanceKm: 61.4,
+      etaAt: "2026-12-01T12:00:00Z",
+      expectedPm25: 68.5,
+      confidence: "medium",
+      summary: "Asap dari klaster titik api tenggara diperkirakan tiba ±9 jam lagi.",
+    },
+  ],
+};
+
+export const fixturePlan: PlanResponse = {
+  locationId: 1,
+  date: "2026-12-01",
+  windows: [
+    {
+      activity: "lari_pagi",
+      startAt: "2026-12-01T05:00:00Z",
+      endAt: "2026-12-01T07:30:00Z",
+      status: "safe",
+      advice: "Aman untuk lari pagi; bawa air minum.",
+    },
+    {
+      activity: "antar_sekolah",
+      startAt: "2026-12-01T06:30:00Z",
+      endAt: "2026-12-01T07:30:00Z",
+      status: "caution",
+      advice: "Gunakan masker untuk anak dengan riwayat asma.",
+    },
+  ],
+};
+
+export const fixturePersonalThreshold: PersonalThresholdResponse = {
+  pm25Threshold: 35.4,
+  nSamples: 4,
+  isPersonalized: false,
+  updatedAt: "2026-12-01T03:00:00Z",
+};
+
+export const fixtureSchoolStatus: SchoolStatusResponse = {
+  schoolId: 1,
+  schoolName: "SDN 1 Palangkaraya",
+  forDate: "2026-12-01",
+  slot: "pagi",
+  status: "batasi",
+  reason: "PM2.5 diperkirakan meningkat menjelang siang; batasi olahraga berat di lapangan.",
+  aqi: 92,
+};
+
 export const fixtures = {
   fixtureLocationYogyakarta,
   fixtureLocationPalangkaraya,
@@ -155,4 +214,8 @@ export const fixtures = {
   fixtureRecommendation,
   fixtureProfile,
   fixtureFavorites,
+  fixtureHaze,
+  fixturePlan,
+  fixturePersonalThreshold,
+  fixtureSchoolStatus,
 };
