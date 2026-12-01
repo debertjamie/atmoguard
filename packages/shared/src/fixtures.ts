@@ -1,11 +1,9 @@
 import type {
-  AqiHistoryResponse,
   CurrentAqiResponse,
   FavoritesResponse,
   ForecastResponse,
   HazeResponse,
   Location,
-  LocationAqiResponse,
   LocationSearchResponse,
   PersonalThresholdResponse,
   PlanResponse,
@@ -14,31 +12,36 @@ import type {
   SchoolStatusResponse,
 } from "./schemas";
 
-export const fixtureLocationYogyakarta: Location = {
-  id: 1,
-  name: "Yogyakarta",
-  slug: "yogyakarta",
-  province: "DI Yogyakarta",
-  latitude: -7.7956,
-  longitude: 110.3695,
-};
-
-export const fixtureLocationPalangkaraya: Location = {
-  id: 2,
-  name: "Palangkaraya",
-  slug: "palangkaraya",
-  province: "Kalimantan Tengah",
-  latitude: -2.2136,
-  longitude: 113.9108,
-};
-
-export const fixtureLocationSearch: LocationSearchResponse = {
-  results: [fixtureLocationYogyakarta, fixtureLocationPalangkaraya],
-};
+export const fixtureLocations: Location[] = [
+  {
+    id: 1,
+    slug: "jakarta-barat",
+    name: "Jakarta Barat",
+    province: "DKI Jakarta",
+    lat: -6.1674,
+    lon: 106.7637,
+  },
+  {
+    id: 2,
+    slug: "tangerang",
+    name: "Tangerang",
+    province: "Banten",
+    lat: -6.1783,
+    lon: 106.6319,
+  },
+  {
+    id: 3,
+    slug: "bekasi",
+    name: "Bekasi",
+    province: "Jawa Barat",
+    lat: -6.2383,
+    lon: 106.9756,
+  },
+];
 
 export const fixtureCurrentAqi: CurrentAqiResponse = {
-  location: fixtureLocationYogyakarta,
-  distanceKm: 1.2,
+  location: fixtureLocations[0]!,
+  distanceKm: 2.4,
   reading: {
     locationId: 1,
     observedAt: "2026-12-01T03:00:00Z",
@@ -47,103 +50,69 @@ export const fixtureCurrentAqi: CurrentAqiResponse = {
     ispu: 62,
     ispuCategory: "sedang",
     dominantPollutant: "pm25",
-    pollutants: {
-      pm25: 21,
-      pm10: 48,
-      o3: 32,
-      no2: 18,
-      so2: null,
-      co: 0.6,
-    },
+    pollutants: { pm25: 21, pm10: 48, o3: 63, no2: 34, so2: null, co: 687 },
     source: "open-meteo",
     stale: false,
   },
 };
 
-export const fixtureLocationAqi: LocationAqiResponse = {
-  location: fixtureCurrentAqi.location,
-  reading: fixtureCurrentAqi.reading,
-};
-
-export const fixtureAqiHistory: AqiHistoryResponse = {
-  locationId: 1,
-  points: [
-    {
-      observedAt: "2026-12-01T01:00:00Z",
-      aqi: 64,
-      category: "moderate",
-      ispu: 58,
-      pm25: 18.5,
-    },
-    {
-      observedAt: "2026-12-01T02:00:00Z",
-      aqi: 68,
-      category: "moderate",
-      ispu: 60,
-      pm25: 20.1,
-    },
-    {
-      observedAt: "2026-12-01T03:00:00Z",
-      aqi: 70,
-      category: "moderate",
-      ispu: 62,
-      pm25: 21.0,
-    },
-  ],
+export const fixtureSearch: LocationSearchResponse = {
+  results: fixtureLocations.filter((l) => l.name.toLowerCase().includes("ta")),
 };
 
 export const fixtureForecast: ForecastResponse = {
   locationId: 1,
-  issuedAt: "2026-12-01T03:00:00Z",
+  issuedAt: "2026-12-01T00:00:00Z",
   modelVersion: "cams",
   hourly: [
-    {
-      targetAt: "2026-12-01T04:00:00Z",
-      aqi: 72,
-      category: "moderate",
-      pm25: 22.0,
-    },
-    {
-      targetAt: "2026-12-01T05:00:00Z",
-      aqi: 78,
-      category: "moderate",
-      pm25: 24.8,
-    },
+    { at: "2026-12-01T04:00:00Z", aqi: 84, category: "moderate" },
+    { at: "2026-12-01T05:00:00Z", aqi: 95, category: "moderate" },
+    { at: "2026-12-01T06:00:00Z", aqi: 112, category: "sensitive" },
   ],
   daily: [
-    {
-      date: "2026-12-01",
-      aqiMin: 58,
-      aqiMax: 84,
-      category: "moderate",
-    },
+    { date: "2026-12-01", aqiMax: 112, category: "sensitive" },
+    { date: "2026-12-02", aqiMax: 60, category: "moderate" },
   ],
 };
 
 export const fixtureRecommendation: RecommendationResponse = {
+  locationId: 1,
   aqi: 70,
   category: "moderate",
-  activity: "Aktivitas luar ruangan masih aman, kurangi olahraga berat bila sensitif.",
-  mask: "Pertimbangkan masker bedah/KN95 untuk kelompok sensitif.",
+  activity:
+    "Aktivitas ringan di luar ruangan masih aman; kurangi olahraga berat jika sensitif.",
+  mask: null,
   tips: [
-    "Kelompok dengan asma sebaiknya membawa inhaler saat beraktivitas di luar.",
-    "Pantau pembaruan kualitas udara sebelum sore hari.",
+    {
+      title: "Pilih waktu yang tepat",
+      body: "Pagi hari (05.00-08.00) biasanya kualitas udaranya paling baik.",
+      icon: "sunrise",
+    },
   ],
-  source: "rule",
+  source: "rules",
 };
 
 export const fixtureProfile: Profile = {
-  displayName: "Aufa",
-  conditions: ["umum"],
-  alertThreshold: 100,
-  notificationsEnabled: true,
+  displayName: "Dummy Account 1",
+  email: "contoh@atmoguard.com",
+  conditions: ["asthma"],
+  threshold: "sensitive",
+  prefs: { realtime: true, daily: true, forecast: true, weekly: false },
+  onboarded: true,
+  createdAt: "2026-11-20T08:00:00Z",
 };
 
 export const fixtureFavorites: FavoritesResponse = {
   favorites: [
     {
-      locationId: 1,
-      location: fixtureLocationYogyakarta,
+      id: 10,
+      location: fixtureLocations[1]!,
+      current: {
+        aqi: 95,
+        category: "moderate",
+        observedAt: "2026-12-01T03:00:00Z",
+        stale: false,
+      },
     },
   ],
 };
@@ -160,7 +129,8 @@ export const fixtureHaze: HazeResponse = {
       etaAt: "2026-12-01T12:00:00Z",
       expectedPm25: 68.5,
       confidence: "medium",
-      summary: "Asap dari klaster titik api tenggara diperkirakan tiba ±9 jam lagi.",
+      summary:
+        "Asap dari klaster titik api tenggara diperkirakan tiba ±9 jam lagi.",
     },
   ],
 };
@@ -199,23 +169,7 @@ export const fixtureSchoolStatus: SchoolStatusResponse = {
   forDate: "2026-12-01",
   slot: "pagi",
   status: "batasi",
-  reason: "PM2.5 diperkirakan meningkat menjelang siang; batasi olahraga berat di lapangan.",
+  reason:
+    "PM2.5 diperkirakan meningkat menjelang siang; batasi olahraga berat di lapangan.",
   aqi: 92,
-};
-
-export const fixtures = {
-  fixtureLocationYogyakarta,
-  fixtureLocationPalangkaraya,
-  fixtureLocationSearch,
-  fixtureCurrentAqi,
-  fixtureLocationAqi,
-  fixtureAqiHistory,
-  fixtureForecast,
-  fixtureRecommendation,
-  fixtureProfile,
-  fixtureFavorites,
-  fixtureHaze,
-  fixturePlan,
-  fixturePersonalThreshold,
-  fixtureSchoolStatus,
 };

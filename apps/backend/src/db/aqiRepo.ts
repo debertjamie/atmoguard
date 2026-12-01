@@ -1,5 +1,4 @@
 import {
-  type AqiHistoryPoint,
   type AqiReading,
   calculateIspuFromPm25,
   categoryForAqi,
@@ -9,10 +8,7 @@ import {
 } from "@atmoguard/shared";
 import { getSupabaseClient, isSupabaseConfigured } from "../config/supabase";
 
-const FALLBACK_LOCATIONS: Location[] = [
-  fixtures.fixtureLocationYogyakarta,
-  fixtures.fixtureLocationPalangkaraya,
-];
+const FALLBACK_LOCATIONS: Location[] = fixtures.fixtureLocations;
 
 function slugify(name: string): string {
   return name
@@ -56,8 +52,8 @@ export async function searchLocationsRepo(
         name: row.nama_kota,
         slug: slugify(row.nama_kota),
         province: row.provinsi,
-        latitude: row.latitude,
-        longitude: row.longitude,
+        lat: row.latitude,
+        lon: row.longitude,
       }));
     }
   }
@@ -87,8 +83,8 @@ export async function findLocationByIdRepo(
         name: data.nama_kota,
         slug: slugify(data.nama_kota),
         province: data.provinsi,
-        latitude: data.latitude,
-        longitude: data.longitude,
+        lat: data.latitude,
+        lon: data.longitude,
       };
     }
   }
@@ -115,17 +111,17 @@ export async function findNearestLocationRepo(
         name: row.nama_kota,
         slug: slugify(row.nama_kota),
         province: row.provinsi,
-        latitude: row.latitude,
-        longitude: row.longitude,
+        lat: row.latitude,
+        lon: row.longitude,
       }));
     }
   }
 
-  let nearest = candidates[0];
-  let minDistance = haversineKm(lat, lon, nearest.latitude, nearest.longitude);
+  let nearest = candidates[0]!;
+  let minDistance = haversineKm(lat, lon, nearest.lat, nearest.lon);
 
   for (const loc of candidates.slice(1)) {
-    const dist = haversineKm(lat, lon, loc.latitude, loc.longitude);
+    const dist = haversineKm(lat, lon, loc.lat, loc.lon);
     if (dist < minDistance) {
       nearest = loc;
       minDistance = dist;
@@ -151,7 +147,7 @@ export async function getLatestReadingRepo(
     if (!error && data) {
       const aqi = data.aqi_value;
       const pm25 = data.pm25;
-      const ispu = pm25 !== null ? calculateIspuFromPm25(pm25) : undefined;
+      const ispu = pm25 !== null ? calculateIspuFromPm25(pm25) : null;
       const ageMs = Date.now() - new Date(data.timestamp).getTime();
 
       return {
@@ -159,9 +155,8 @@ export async function getLatestReadingRepo(
         observedAt: new Date(data.timestamp).toISOString(),
         aqi,
         category: categoryForAqi(aqi),
-        ...(ispu !== undefined
-          ? { ispu, ispuCategory: categoryForIspu(ispu) }
-          : {}),
+        ispu,
+        ispuCategory: ispu !== null ? categoryForIspu(ispu) : null,
         dominantPollutant: "pm25",
         pollutants: {
           pm25: data.pm25,
@@ -171,7 +166,7 @@ export async function getLatestReadingRepo(
           so2: null,
           co: null,
         },
-        source: "supabase",
+        source: "open-meteo",
         stale: ageMs > 3 * 60 * 60 * 1000,
       };
     }
@@ -186,7 +181,7 @@ export async function getLatestReadingRepo(
 export async function getAqiHistoryRepo(
   locationId: number,
   hours: number,
-): Promise<AqiHistoryPoint[]> {
+): Promise<Array<{ at: string; aqi: number; pm25: number | null }>> {
   if (isSupabaseConfigured()) {
     const sinceIso = new Date(Date.now() - hours * 3600 * 1000).toISOString();
     const supabase = getSupabaseClient();
@@ -198,19 +193,19 @@ export async function getAqiHistoryRepo(
       .order("timestamp", { ascending: true });
 
     if (!error && data && data.length > 0) {
-      return data.map((row) => {
-        const ispu =
-          row.pm25 !== null ? calculateIspuFromPm25(row.pm25) : undefined;
-        return {
-          observedAt: new Date(row.timestamp).toISOString(),
-          aqi: row.aqi_value,
-          category: categoryForAqi(row.aqi_value),
-          ...(ispu !== undefined ? { ispu } : {}),
-          pm25: row.pm25,
-        };
-      });
+      return data.map((row) => ({
+        at: new Date(row.timestamp).toISOString(),
+        aqi: row.aqi_value,
+        pm25: row.pm25,
+      }));
     }
   }
 
-  return fixtures.fixtureAqiHistory.points.slice(-hours);
+  return [
+    {
+      at: fixtures.fixtureCurrentAqi.reading.observedAt,
+      aqi: fixtures.fixtureCurrentAqi.reading.aqi,
+      pm25: fixtures.fixtureCurrentAqi.reading.pollutants.pm25,
+    },
+  ].slice(-hours);
 }

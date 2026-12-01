@@ -1,10 +1,10 @@
 import { Router } from "express";
 import {
+  AddFavoriteBodySchema,
   AqiHistoryQuerySchema,
   type AqiHistoryResponse,
   type CreateCheckin,
   CreateCheckinSchema,
-  CreateFavoriteSchema,
   CurrentAqiQuerySchema,
   type CurrentAqiResponse,
   type FavoritesResponse,
@@ -22,8 +22,8 @@ import {
   RecommendationQuerySchema,
   type RecommendationResponse,
   type SchoolStatusResponse,
-  type UpdateProfile,
-  UpdateProfileSchema,
+  type UpdateProfileBody,
+  UpdateProfileBodySchema,
 } from "@atmoguard/shared";
 import {
   findLocationByIdRepo,
@@ -178,7 +178,10 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       if (!location) {
         return sendError(res, 404, "NOT_FOUND", "Lokasi tidak ditemukan");
       }
-      const body: RecommendationResponse = fixtures.fixtureRecommendation;
+      const body: RecommendationResponse = {
+        ...fixtures.fixtureRecommendation,
+        locationId,
+      };
       return res.json(body);
     },
   );
@@ -186,17 +189,17 @@ export function createV1Router(verifyToken?: TokenVerifier) {
   // --- Authenticated /me endpoints ---
 
   router.get("/me/profile", requireAuth, (req: AuthenticatedRequest, res) => {
-    const profile = getProfile(req.user!.id);
+    const profile = getProfile(req.user!.id, req.user?.email);
     return res.json(profile);
   });
 
   router.patch(
     "/me/profile",
     requireAuth,
-    validateBody(UpdateProfileSchema),
+    validateBody(UpdateProfileBodySchema),
     (req: AuthenticatedRequest, res) => {
-      const patch = res.locals.body as UpdateProfile;
-      const updated = updateProfile(req.user!.id, patch);
+      const patch = res.locals.body as UpdateProfileBody;
+      const updated = updateProfile(req.user!.id, patch, req.user?.email);
       return res.json(updated);
     },
   );
@@ -215,7 +218,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
   router.post(
     "/me/favorites",
     requireAuth,
-    validateBody(CreateFavoriteSchema),
+    validateBody(AddFavoriteBodySchema),
     (req: AuthenticatedRequest, res) => {
       const { locationId } = res.locals.body as { locationId: number };
       const result = addFavorite(req.user!.id, locationId);
@@ -340,7 +343,6 @@ export function createV1Router(verifyToken?: TokenVerifier) {
   );
 
   router.post("/webhooks/whatsapp", (req, res) => {
-    // ACS WhatsApp webhook receiver (reply buttons / opt-out)
     return res.status(200).json({
       received: true,
       eventCount: Array.isArray(req.body) ? req.body.length : 1,

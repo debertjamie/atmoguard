@@ -1,14 +1,14 @@
 import type { NextFunction, Request, Response } from "express";
-import type { ZodSchema } from "zod";
-import type { ErrorResponse } from "@atmoguard/shared";
+import type { ZodType } from "zod";
+import type { ApiError } from "@atmoguard/shared";
 
 export function sendError(
   res: Response,
   status: number,
-  code: string,
+  code: ApiError["error"]["code"],
   message: string,
   details?: unknown,
-): Response<ErrorResponse> {
+): Response<ApiError> {
   return res.status(status).json({
     error: {
       code,
@@ -18,7 +18,7 @@ export function sendError(
   });
 }
 
-export function validateQuery<T>(schema: ZodSchema<T>) {
+export function validateQuery<T>(schema: ZodType<T>) {
   return (req: Request, res: Response, next: NextFunction) => {
     const parsed = schema.safeParse(req.query);
     if (!parsed.success) {
@@ -35,7 +35,7 @@ export function validateQuery<T>(schema: ZodSchema<T>) {
   };
 }
 
-export function validateParams<T>(schema: ZodSchema<T>) {
+export function validateParams<T>(schema: ZodType<T>) {
   return (req: Request, res: Response, next: NextFunction) => {
     const parsed = schema.safeParse(req.params);
     if (!parsed.success) {
@@ -52,7 +52,7 @@ export function validateParams<T>(schema: ZodSchema<T>) {
   };
 }
 
-export function validateBody<T>(schema: ZodSchema<T>) {
+export function validateBody<T>(schema: ZodType<T>) {
   return (req: Request, res: Response, next: NextFunction) => {
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {

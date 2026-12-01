@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import {
+  ApiErrorSchema,
   CheckinRecordSchema,
   CurrentAqiResponseSchema,
-  ErrorResponseSchema,
   FavoriteSchema,
   FavoritesResponseSchema,
   ForecastResponseSchema,
@@ -26,7 +26,9 @@ async function withServer(fn: (baseUrl: string) => Promise<void>) {
   resetCheckinStoreForTest();
   const app = createApp({
     verifyToken: async (token) =>
-      token === "valid-token" ? { id: "user-123", email: "aufa@example.com" } : null,
+      token === "valid-token"
+        ? { id: "user-123", email: "aufa@example.com" }
+        : null,
   });
   const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
     const s = app.listen(0, "127.0.0.1", () => resolve(s));
@@ -58,15 +60,15 @@ test("GET /api/v1/locations/search validates query and returns matching cities",
     const badRes = await fetch(`${baseUrl}/api/v1/locations/search?q=`);
     assert.equal(badRes.status, 400);
     const badJson = await badRes.json();
-    assert.equal(ErrorResponseSchema.safeParse(badJson).success, true);
+    assert.equal(ApiErrorSchema.safeParse(badJson).success, true);
 
-    const okRes = await fetch(`${baseUrl}/api/v1/locations/search?q=yogya`);
+    const okRes = await fetch(`${baseUrl}/api/v1/locations/search?q=jakarta`);
     assert.equal(okRes.status, 200);
     const okJson = await okRes.json();
     const parsed = LocationSearchResponseSchema.safeParse(okJson);
     assert.equal(parsed.success, true);
     if (parsed.success) {
-      assert.equal(parsed.data.results[0].slug, "yogyakarta");
+      assert.equal(parsed.data.results[0]?.slug, "jakarta-barat");
     }
   });
 });
@@ -77,7 +79,7 @@ test("GET /api/v1/aqi/current returns nearest location and validates coords", as
     assert.equal(badRes.status, 400);
 
     const okRes = await fetch(
-      `${baseUrl}/api/v1/aqi/current?lat=-7.79&lon=110.36`,
+      `${baseUrl}/api/v1/aqi/current?lat=-6.16&lon=106.76`,
     );
     assert.equal(okRes.status, 200);
     const okJson = await okRes.json();
@@ -127,16 +129,16 @@ test("Protected /me/profile requires auth and supports GET and PATCH", async () 
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        displayName: "Aufa",
-        conditions: ["asma"],
-        alertThreshold: 80,
+        conditions: ["asthma"],
+        threshold: "moderate",
+        prefs: { weekly: true },
       }),
     });
     assert.equal(patchRes.status, 200);
     const updated = await patchRes.json();
-    assert.equal(updated.displayName, "Aufa");
-    assert.deepEqual(updated.conditions, ["asma"]);
-    assert.equal(updated.alertThreshold, 80);
+    assert.deepEqual(updated.conditions, ["asthma"]);
+    assert.equal(updated.threshold, "moderate");
+    assert.equal(updated.prefs.weekly, true);
   });
 });
 
@@ -224,7 +226,6 @@ test("Protected /me/checkins supports idempotency and updates /me/threshold samp
     const firstJson = await firstRes.json();
     assert.equal(CheckinRecordSchema.safeParse(firstJson).success, true);
 
-    // Duplicate retry with same idempotencyKey returns 200 and same record ID
     const retryRes = await fetch(`${baseUrl}/api/v1/me/checkins`, {
       method: "POST",
       headers,

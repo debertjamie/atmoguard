@@ -1,27 +1,24 @@
 {
   "name": "@atmoguard/shared",
-  "version": "1.0.0",
-  "description": "Shared Zod schemas, API contract types, fixtures, and AQI/ISPU utilities for AtmoGuard.",
+  "version": "0.1.0",
+  "description": "Kontrak API (skema zod + tipe) dan util AQI/ISPU bersama untuk frontend, backend, dan functions AtmoGuard.",
   "private": true,
   "type": "commonjs",
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
-    }
-  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
   "scripts": {
-    "build": "tsc",
+    "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "tsc && node --test dist/shared.test.js"
+    "test": "vitest run"
   },
   "dependencies": {
-    "zod": "^3.24.2"
+    "zod": "^4.1.0"
   },
   "devDependencies": {
-    "@types/node": "^22.10.0",
-    "typescript": "^5.7.3"
+    "typescript": "^7.0.2",
+    "vitest": "^3.2.0"
   }
 }

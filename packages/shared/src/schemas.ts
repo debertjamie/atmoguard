@@ -1,76 +1,54 @@
+/**
+ * Skema API v1 AtmoGuard
+ *
+ * Konvensi:
+ * - JSON memakai camelCase berbahasa Inggris, backend memetakan dari kolom DB (snake_case, sebagian Indonesia)
+ * - Waktu: string ISO 8601 UTC (`2026-12-01T03:00:00Z`). Frontend yang mengubah ke WIB/WITA/WIT
+ * - SEMUA konsentrasi polutan dalam µg/m³ (termasuk CO), sama dengan Open-Meteo & ISPU
+ * - `null` = tidak tersedia dari sumber
+ */
+
 import { z } from "zod";
+import { AQI_CATEGORIES, ISPU_CATEGORIES } from "./aqi";
 
-export const AqiCategorySchema = z.enum([
-  "good",
-  "moderate",
-  "sensitive",
-  "unhealthy",
-  "hazardous",
-]);
+export const IsoDateTime = z.iso.datetime({ offset: true });
+export const Latitude = z.coerce.number().min(-90).max(90);
+export const Longitude = z.coerce.number().min(-180).max(180);
 
-export const IspuCategorySchema = z.enum([
-  "baik",
-  "sedang",
-  "tidak_sehat",
-  "sangat_tidak_sehat",
-  "berbahaya",
-]);
+export const AqiCategorySchema = z.enum(AQI_CATEGORIES);
+export const IspuCategorySchema = z.enum(ISPU_CATEGORIES);
 
-export const DominantPollutantSchema = z.enum([
-  "pm25",
-  "pm10",
-  "o3",
-  "no2",
-  "so2",
-  "co",
-]);
-
-export const SensitivityConditionSchema = z.enum([
-  "umum",
-  "asma",
-  "lansia",
-  "anak",
-  "copd",
-]);
-
-// --- Common / Error / Health ---
-
-export const ErrorResponseSchema = z.object({
+export const ApiErrorSchema = z.object({
   error: z.object({
-    code: z.string(),
+    code: z.enum([
+      "BAD_REQUEST",
+      "UNAUTHORIZED",
+      "FORBIDDEN",
+      "NOT_FOUND",
+      "CONFLICT",
+      "RATE_LIMITED",
+      "UPSTREAM_UNAVAILABLE",
+      "INTERNAL",
+    ]),
     message: z.string(),
     details: z.unknown().optional(),
   }),
 });
-export type ErrorResponse = z.infer<typeof ErrorResponseSchema>;
-
-export const HealthResponseSchema = z.object({
-  status: z.enum(["ok", "degraded"]),
-  timestamp: z.string().datetime(),
-  services: z
-    .object({
-      database: z.enum(["up", "down"]).optional(),
-      redis: z.enum(["up", "down"]).optional(),
-    })
-    .optional(),
-});
-export type HealthResponse = z.infer<typeof HealthResponseSchema>;
-
-// --- Locations ---
+export type ApiError = z.infer<typeof ApiErrorSchema>;
 
 export const LocationSchema = z.object({
-  id: z.number().int().positive(),
-  name: z.string(),
-  slug: z.string(),
-  province: z.string(),
-  latitude: z.number(),
-  longitude: z.number(),
+  id: z.number().int().positive(), // locations.location_id
+  slug: z.string().regex(/^[a-z0-9-]+$/), // URL /city/[slug]
+  name: z.string(), // locations.nama_kota
+  province: z.string(), // locations.provinsi
+  lat: z.number(),
+  lon: z.number(),
 });
 export type Location = z.infer<typeof LocationSchema>;
 
 export const LocationSearchQuerySchema = z.object({
-  q: z.string().trim().min(1, "Query pencarian tidak boleh kosong"),
-  limit: z.coerce.number().int().min(1).max(20).default(10),
+  q: z.string().trim().min(2).max(64),
+  limit: z.coerce.number().int().min(1).max(20).default(8),
 });
 export type LocationSearchQuery = z.infer<typeof LocationSearchQuerySchema>;
 
@@ -81,147 +59,246 @@ export type LocationSearchResponse = z.infer<
   typeof LocationSearchResponseSchema
 >;
 
-// --- AQI & Pollutants ---
-
-export const PollutantReadingsSchema = z.object({
-  pm25: z.number().nullable(),
-  pm10: z.number().nullable(),
-  o3: z.number().nullable(),
-  no2: z.number().nullable(),
-  so2: z.number().nullable(),
-  co: z.number().nullable(),
+/** Konsentrasi dalam µg/m³ */
+export const PollutantsSchema = z.object({
+  pm25: z.number().nonnegative().nullable(),
+  pm10: z.number().nonnegative().nullable(),
+  o3: z.number().nonnegative().nullable(),
+  no2: z.number().nonnegative().nullable(),
+  so2: z.number().nonnegative().nullable(),
+  co: z.number().nonnegative().nullable(),
 });
-export type PollutantReadings = z.infer<typeof PollutantReadingsSchema>;
+export type Pollutants = z.infer<typeof PollutantsSchema>;
+
+export const PollutantKeySchema = PollutantsSchema.keyof();
+export type PollutantKey = z.infer<typeof PollutantKeySchema>;
+
+export const DataSourceSchema = z.enum([
+  "open-meteo",
+  "openweather",
+  "waqi",
+  "iqair",
+  "bmkg",
+  "model",
+]);
 
 export const AqiReadingSchema = z.object({
   locationId: z.number().int().positive(),
-  observedAt: z.string().datetime(),
-  aqi: z.number().int().min(0),
+  observedAt: IsoDateTime,
+  aqi: z.number().int().nonnegative(), // US AQI
   category: AqiCategorySchema,
-  ispu: z.number().int().min(0).optional(),
-  ispuCategory: IspuCategorySchema.optional(),
-  dominantPollutant: DominantPollutantSchema,
-  pollutants: PollutantReadingsSchema,
-  source: z.string(),
+  ispu: z.number().int().nonnegative().nullable(),
+  ispuCategory: IspuCategorySchema.nullable(),
+  dominantPollutant: PollutantKeySchema.nullable(),
+  pollutants: PollutantsSchema,
+  source: DataSourceSchema,
+  /** true jika data lebih tua dari 3 jam, UI akan menampilkan label "diperbarui X jam lalu" */
   stale: z.boolean(),
 });
 export type AqiReading = z.infer<typeof AqiReadingSchema>;
 
+/** GET /api/v1/aqi/current?lat=...&lon=... */
 export const CurrentAqiQuerySchema = z.object({
-  lat: z.coerce.number().min(-90).max(90),
-  lon: z.coerce.number().min(-180).max(180),
+  lat: Latitude,
+  lon: Longitude,
 });
 export type CurrentAqiQuery = z.infer<typeof CurrentAqiQuerySchema>;
 
 export const CurrentAqiResponseSchema = z.object({
   location: LocationSchema,
+  /** Jarak dari koordinat pengguna ke lokasi terdekat yang punya data */
   distanceKm: z.number().nonnegative(),
   reading: AqiReadingSchema,
 });
 export type CurrentAqiResponse = z.infer<typeof CurrentAqiResponseSchema>;
 
+/** GET /api/v1/aqi/locations/:id */
 export const LocationAqiResponseSchema = z.object({
   location: LocationSchema,
   reading: AqiReadingSchema,
 });
 export type LocationAqiResponse = z.infer<typeof LocationAqiResponseSchema>;
 
+/** GET /api/v1/aqi/locations/:id/history?hours=24, untuk grafik per jam di Home */
 export const AqiHistoryQuerySchema = z.object({
   hours: z.coerce.number().int().min(1).max(168).default(24),
 });
-export type AqiHistoryQuery = z.infer<typeof AqiHistoryQuerySchema>;
-
 export const AqiHistoryPointSchema = z.object({
-  observedAt: z.string().datetime(),
-  aqi: z.number().int().min(0),
-  category: AqiCategorySchema,
-  ispu: z.number().int().min(0).optional(),
-  pm25: z.number().nullable(),
+  at: IsoDateTime,
+  aqi: z.number().int().nonnegative(),
+  pm25: z.number().nonnegative().nullable(),
 });
-export type AqiHistoryPoint = z.infer<typeof AqiHistoryPointSchema>;
-
 export const AqiHistoryResponseSchema = z.object({
   locationId: z.number().int().positive(),
   points: z.array(AqiHistoryPointSchema),
 });
 export type AqiHistoryResponse = z.infer<typeof AqiHistoryResponseSchema>;
 
-// --- Forecast ---
-
-export const ForecastHourlyPointSchema = z.object({
-  targetAt: z.string().datetime(),
-  aqi: z.number().int().min(0),
-  category: AqiCategorySchema,
-  pm25: z.number().nullable(),
-});
-export type ForecastHourlyPoint = z.infer<typeof ForecastHourlyPointSchema>;
-
-export const ForecastDailyPointSchema = z.object({
-  date: z.string(),
-  aqiMin: z.number().int().min(0),
-  aqiMax: z.number().int().min(0),
+export const ForecastPointSchema = z.object({
+  at: IsoDateTime,
+  aqi: z.number().int().nonnegative(),
   category: AqiCategorySchema,
 });
-export type ForecastDailyPoint = z.infer<typeof ForecastDailyPointSchema>;
+export const ForecastDaySchema = z.object({
+  date: z.iso.date(), // YYYY-MM-DD, zona waktu lokasi
+  aqiMax: z.number().int().nonnegative(),
+  category: AqiCategorySchema,
+});
 
+/** GET /api/v1/forecast/:locationId */
 export const ForecastResponseSchema = z.object({
   locationId: z.number().int().positive(),
-  issuedAt: z.string().datetime(),
+  issuedAt: IsoDateTime,
+  /** "cams" selama model sendiri belum siap, misal "mlr-2026.12.1" */
   modelVersion: z.string(),
-  hourly: z.array(ForecastHourlyPointSchema),
-  daily: z.array(ForecastDailyPointSchema),
+  hourly: z.array(ForecastPointSchema).max(72),
+  daily: z.array(ForecastDaySchema).max(7),
 });
 export type ForecastResponse = z.infer<typeof ForecastResponseSchema>;
 
-// --- Recommendations ---
+/** Sama dengan HEALTH_CONDITIONS di apps/frontend/src/lib/data.ts */
+export const HealthConditionSchema = z.enum([
+  "none",
+  "asthma",
+  "heart",
+  "elderly",
+  "children",
+  "respiratory",
+]);
+export type HealthCondition = z.infer<typeof HealthConditionSchema>;
 
-export const RecommendationQuerySchema = z.object({
-  conditions: z.string().optional(),
+/** "none" tidak boleh digabung dengan kondisi lain (sama dengan toggleCondition di OnboardingScreen) */
+export const HealthConditionsSchema = z
+  .array(HealthConditionSchema)
+  .min(1)
+  .refine((c) => !c.includes("none") || c.length === 1, {
+    message: '"none" tidak bisa digabung dengan kondisi lain',
+  })
+  .refine((c) => new Set(c).size === c.length, { message: "Kondisi duplikat" });
+
+export const HealthTipSchema = z.object({
+  title: z.string(),
+  body: z.string(),
+  icon: z.enum(["mask", "droplet", "leaf", "sunrise", "wind"]),
 });
-export type RecommendationQuery = z.infer<typeof RecommendationQuerySchema>;
+
+/** GET /api/v1/recommendations/:locationId?conditions=asthma,elderly (login opsional) */
+export const RecommendationQuerySchema = z.object({
+  /** Diabaikan jika pengguna login, server memakai kondisi dari profil */
+  conditions: z
+    .string()
+    .optional()
+    .transform((s) => (s ? s.split(",") : []))
+    .pipe(z.array(HealthConditionSchema)),
+});
 
 export const RecommendationResponseSchema = z.object({
-  aqi: z.number().int().min(0),
+  locationId: z.number().int().positive(),
+  aqi: z.number().int().nonnegative(),
   category: AqiCategorySchema,
-  activity: z.string(),
-  mask: z.string(),
-  tips: z.array(z.string()),
-  source: z.enum(["rule", "llm"]),
+  activity: z.string(), // health_recommendations.saran_aktivitas
+  mask: z.string().nullable(), // health_recommendations.saran_masker
+  tips: z.array(HealthTipSchema).max(5),
+  /** "rules" = tabel health_recommendations, "ai" = LLM */
+  source: z.enum(["rules", "ai"]),
 });
 export type RecommendationResponse = z.infer<
   typeof RecommendationResponseSchema
 >;
 
-// --- Profile & Favorites ---
+/** Sama dengan THRESHOLD_OPTIONS[].id di frontend */
+export const AlertThresholdSchema = z.enum([
+  "moderate",
+  "sensitive",
+  "unhealthy",
+]);
 
+/**
+ * Preferensi notifikasi. Nama mengikuti OnboardingResult.prefs (realtime, daily, forecast),
+ * `weekly` dari ProfilePage. ProfilePage saat ini menamai ulang realtime -> push dan daily -> morning,
+ * sebaiknya diseragamkan ke nama di sini.
+ */
+export const NotificationPrefsSchema = z.object({
+  realtime: z.boolean(),
+  daily: z.boolean(),
+  forecast: z.boolean(),
+  weekly: z.boolean(),
+});
+export type NotificationPrefs = z.infer<typeof NotificationPrefsSchema>;
+
+/** Nama field mengikuti OnboardingResult di frontend (conditions, threshold, prefs) */
 export const ProfileSchema = z.object({
-  displayName: z.string().nullable(),
-  conditions: z.array(SensitivityConditionSchema),
-  alertThreshold: z.number().int().min(0).max(500),
-  notificationsEnabled: z.boolean(),
+  displayName: z.string().min(1).max(80), // users.nama (dari Clerk)
+  email: z.email(), // users.email (dari Clerk, read-only)
+  conditions: HealthConditionsSchema,
+  threshold: AlertThresholdSchema,
+  prefs: NotificationPrefsSchema,
+  /** false sampai onboarding selesai, frontend memakai ini untuk memutuskan tampil Onboarding atau AppShell */
+  onboarded: z.boolean(),
+  createdAt: IsoDateTime,
 });
 export type Profile = z.infer<typeof ProfileSchema>;
 
-export const UpdateProfileSchema = ProfileSchema.partial();
-export type UpdateProfile = z.infer<typeof UpdateProfileSchema>;
+/**
+ * PATCH /api/v1/me/profile. Dipakai saat onboarding selesai dan di halaman Profil.
+ * Email & nama akun diubah lewat Clerk, bukan di sini. `prefs` boleh diisi sebagian
+ */
+export const UpdateProfileBodySchema = z
+  .object({
+    conditions: HealthConditionsSchema,
+    threshold: AlertThresholdSchema,
+    prefs: NotificationPrefsSchema.partial(),
+    onboarded: z.literal(true),
+  })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, {
+    message: "Minimal satu field diubah",
+  });
+export type UpdateProfileBody = z.infer<typeof UpdateProfileBodySchema>;
 
 export const FavoriteSchema = z.object({
-  locationId: z.number().int().positive(),
+  id: z.number().int().positive(), // favorite_locations.fav_id
   location: LocationSchema,
+  /** Ringkasan AQI terkini, null jika lokasi belum punya data */
+  current: AqiReadingSchema.pick({
+    aqi: true,
+    category: true,
+    observedAt: true,
+    stale: true,
+  }).nullable(),
 });
 export type Favorite = z.infer<typeof FavoriteSchema>;
 
-export const CreateFavoriteSchema = z.object({
-  locationId: z.number().int().positive(),
-});
-export type CreateFavorite = z.infer<typeof CreateFavoriteSchema>;
-
+/** GET /api/v1/me/favorites */
 export const FavoritesResponseSchema = z.object({
-  favorites: z.array(FavoriteSchema),
+  favorites: z.array(FavoriteSchema).max(10),
 });
 export type FavoritesResponse = z.infer<typeof FavoritesResponseSchema>;
 
-// --- Haze ETA (FR7) ---
+/** POST /api/v1/me/favorites, 409 CONFLICT jika sudah ada, 400 jika sudah 10 favorit */
+export const AddFavoriteBodySchema = z.object({
+  locationId: z.number().int().positive(),
+});
+export type AddFavoriteBody = z.infer<typeof AddFavoriteBodySchema>;
+
+export const HealthResponseSchema = z.object({
+  status: z.enum(["ok", "degraded"]),
+  timestamp: IsoDateTime,
+  checks: z.object({ db: z.boolean(), cache: z.boolean() }).optional(),
+});
+export type HealthResponse = z.infer<typeof HealthResponseSchema>;
+
+// --- Route Param Helpers ---
+
+export const LocationIdParamSchema = z.object({
+  locationId: z.coerce.number().int().positive(),
+});
+
+export const IdParamSchema = z.object({
+  id: z.coerce.number().int().positive(),
+});
+
+// --- Sprint 3: Haze ETA (FR7), Plan (FR9), Check-in & Threshold (FR8), School (FR10) ---
 
 export const HazeConfidenceSchema = z.enum(["low", "medium", "high"]);
 
@@ -230,7 +307,7 @@ export const HazeEventSchema = z.object({
   hotspotLatitude: z.number(),
   hotspotLongitude: z.number(),
   distanceKm: z.number().nonnegative(),
-  etaAt: z.string().datetime(),
+  etaAt: IsoDateTime,
   expectedPm25: z.number().nonnegative(),
   confidence: HazeConfidenceSchema,
   summary: z.string(),
@@ -244,8 +321,6 @@ export const HazeResponseSchema = z.object({
 });
 export type HazeResponse = z.infer<typeof HazeResponseSchema>;
 
-// --- Activity Windows / Plan (FR9) ---
-
 export const ActivityWindowStatusSchema = z.enum([
   "safe",
   "caution",
@@ -254,8 +329,8 @@ export const ActivityWindowStatusSchema = z.enum([
 
 export const ActivityWindowSchema = z.object({
   activity: z.string(),
-  startAt: z.string().datetime(),
-  endAt: z.string().datetime(),
+  startAt: IsoDateTime,
+  endAt: IsoDateTime,
   status: ActivityWindowStatusSchema,
   advice: z.string(),
 });
@@ -267,12 +342,10 @@ export const PlanQuerySchema = z.object({
 
 export const PlanResponseSchema = z.object({
   locationId: z.number().int().positive(),
-  date: z.string(),
+  date: z.iso.date(),
   windows: z.array(ActivityWindowSchema),
 });
 export type PlanResponse = z.infer<typeof PlanResponseSchema>;
-
-// --- Symptom Check-in & Personal Threshold (FR8) ---
 
 export const SymptomTypeSchema = z.enum([
   "sesak",
@@ -293,7 +366,7 @@ export type CreateCheckin = z.infer<typeof CreateCheckinSchema>;
 export const CheckinRecordSchema = z.object({
   id: z.number().int().positive(),
   locationId: z.number().int().positive(),
-  checkedAt: z.string().datetime(),
+  checkedAt: IsoDateTime,
   symptoms: z.array(SymptomTypeSchema),
   inhalerUsed: z.boolean(),
   exposurePm2524h: z.number().nullable(),
@@ -304,13 +377,11 @@ export const PersonalThresholdResponseSchema = z.object({
   pm25Threshold: z.number().positive(),
   nSamples: z.number().int().nonnegative(),
   isPersonalized: z.boolean(),
-  updatedAt: z.string().datetime(),
+  updatedAt: IsoDateTime,
 });
 export type PersonalThresholdResponse = z.infer<
   typeof PersonalThresholdResponseSchema
 >;
-
-// --- School Mode (FR10) ---
 
 export const SchoolActivityDecisionSchema = z.enum([
   "boleh",
@@ -321,41 +392,10 @@ export const SchoolActivityDecisionSchema = z.enum([
 export const SchoolStatusResponseSchema = z.object({
   schoolId: z.number().int().positive(),
   schoolName: z.string(),
-  forDate: z.string(),
+  forDate: z.iso.date(),
   slot: z.enum(["pagi", "siang"]),
   status: SchoolActivityDecisionSchema,
   reason: z.string(),
-  aqi: z.number().int().min(0),
+  aqi: z.number().int().nonnegative(),
 });
 export type SchoolStatusResponse = z.infer<typeof SchoolStatusResponseSchema>;
-
-// --- Route Param Helpers ---
-
-export const LocationIdParamSchema = z.object({
-  locationId: z.coerce.number().int().positive(),
-});
-
-export const IdParamSchema = z.object({
-  id: z.coerce.number().int().positive(),
-});
-
-export const endpoints = {
-  health: "/api/v1/health",
-  locationsSearch: "/api/v1/locations/search",
-  aqiCurrent: "/api/v1/aqi/current",
-  aqiLocation: (id: number | string) => `/api/v1/aqi/locations/${id}`,
-  aqiLocationHistory: (id: number | string) =>
-    `/api/v1/aqi/locations/${id}/history`,
-  forecast: (locationId: number | string) => `/api/v1/forecast/${locationId}`,
-  recommendations: (locationId: number | string) =>
-    `/api/v1/recommendations/${locationId}`,
-  haze: "/api/v1/haze",
-  plan: (locationId: number | string) => `/api/v1/plan/${locationId}`,
-  meProfile: "/api/v1/me/profile",
-  meFavorites: "/api/v1/me/favorites",
-  meFavoriteItem: (locationId: number | string) =>
-    `/api/v1/me/favorites/${locationId}`,
-  meCheckins: "/api/v1/me/checkins",
-  meThreshold: "/api/v1/me/threshold",
-  schoolStatus: (id: number | string) => `/api/v1/schools/${id}/status`,
-} as const;
