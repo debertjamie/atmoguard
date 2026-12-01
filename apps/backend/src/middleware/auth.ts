@@ -1,8 +1,9 @@
+import { verifyToken as verifyClerkToken } from "@clerk/backend";
 import type { NextFunction, Request, Response } from "express";
-import { getSupabaseClient, isSupabaseConfigured } from "../config/supabase";
 import { sendError } from "./validate";
 
 export interface AuthUser {
+  /** Clerk user ID (`sub` claim) */
   id: string;
   email?: string;
 }
@@ -14,15 +15,27 @@ export interface AuthenticatedRequest extends Request {
 export type TokenVerifier = (token: string) => Promise<AuthUser | null>;
 
 const defaultVerifyToken: TokenVerifier = async (token: string) => {
-  if (!isSupabaseConfigured()) {
+  const secretKey = process.env.CLERK_SECRET_KEY;
+  const jwtKey = process.env.CLERK_JWT_KEY;
+
+  if (!secretKey && !jwtKey) {
     return null;
   }
-  const {
-    data: { user },
-    error,
-  } = await getSupabaseClient().auth.getUser(token);
-  if (error || !user) return null;
-  return { id: user.id, email: user.email };
+
+  try {
+    const payload = await verifyClerkToken(token, {
+      ...(secretKey ? { secretKey } : {}),
+      ...(jwtKey ? { jwtKey } : {}),
+    });
+
+    if (!payload.sub) return null;
+    return {
+      id: payload.sub,
+      ...(typeof payload.email === "string" ? { email: payload.email } : {}),
+    };
+  } catch {
+    return null;
+  }
 };
 
 export function createAuthMiddleware(

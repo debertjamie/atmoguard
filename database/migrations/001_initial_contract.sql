@@ -59,27 +59,27 @@ ALTER TABLE air_quality_data
 CREATE INDEX IF NOT EXISTS idx_air_quality_location_ts
   ON air_quality_data (location_id, "timestamp" DESC);
 
--- 3. Users
+-- 3. Users (authenticated via Clerk; clerk_user_id is the external identity)
 CREATE TABLE IF NOT EXISTS users (
   user_id BIGSERIAL PRIMARY KEY,
-  auth_user_id UUID UNIQUE,
+  clerk_user_id TEXT UNIQUE,
   display_name TEXT,
-  conditions TEXT[] NOT NULL DEFAULT ARRAY['umum']::TEXT[],
-  alert_threshold INTEGER NOT NULL DEFAULT 100,
+  conditions TEXT[] NOT NULL DEFAULT ARRAY['none']::TEXT[],
+  alert_threshold TEXT NOT NULL DEFAULT 'sensitive',
   notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 ALTER TABLE users
-  ADD COLUMN IF NOT EXISTS auth_user_id UUID,
+  ADD COLUMN IF NOT EXISTS clerk_user_id TEXT,
   ADD COLUMN IF NOT EXISTS display_name TEXT,
-  ADD COLUMN IF NOT EXISTS conditions TEXT[] NOT NULL DEFAULT ARRAY['umum']::TEXT[],
-  ADD COLUMN IF NOT EXISTS alert_threshold INTEGER NOT NULL DEFAULT 100,
+  ADD COLUMN IF NOT EXISTS conditions TEXT[] NOT NULL DEFAULT ARRAY['none']::TEXT[],
+  ADD COLUMN IF NOT EXISTS alert_threshold TEXT NOT NULL DEFAULT 'sensitive',
   ADD COLUMN IF NOT EXISTS notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE;
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_users_auth_user_id
-  ON users (auth_user_id)
-  WHERE auth_user_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_clerk_user_id
+  ON users (clerk_user_id)
+  WHERE clerk_user_id IS NOT NULL;
 
 -- 4. Favorite Locations
 CREATE TABLE IF NOT EXISTS favorite_locations (
