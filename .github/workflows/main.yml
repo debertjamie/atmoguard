@@ -59,6 +59,16 @@ jobs:
             npm install
           fi
 
+      - name: Build shared package
+        if: ${{ hashFiles('packages/shared/package.json') != '' }}
+        run: npm run build --workspace=@atmoguard/shared
+
+      - name: Run tests
+        if: ${{ hashFiles('package.json') != '' }}
+        run: |
+          npm test --workspace=@atmoguard/shared --if-present
+          npm test --workspace=@atmoguard/backend --if-present
+
       - name: Run lint
         if: ${{ hashFiles('package.json') != '' }}
         run: npm run lint --if-present

@@ -5,3 +5,4 @@ dist/
 .next/
 **/supabase/.temp/
 .branches/
+snapshot/

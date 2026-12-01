@@ -1,0 +1,175 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import type { AddressInfo } from "node:net";
+import {
+  CurrentAqiResponseSchema,
+  ErrorResponseSchema,
+  FavoriteSchema,
+  FavoritesResponseSchema,
+  ForecastResponseSchema,
+  HealthResponseSchema,
+  LocationSearchResponseSchema,
+  ProfileSchema,
+  RecommendationResponseSchema,
+} from "@atmoguard/shared";
+import { createApp } from "./app";
+import { resetMeStoreForTest } from "./services/meService";
+
+async function withServer(fn: (baseUrl: string) => Promise<void>) {
+  resetMeStoreForTest();
+  const app = createApp({
+    verifyToken: async (token) =>
+      token === "valid-token" ? { id: "user-123", email: "aufa@example.com" } : null,
+  });
+  const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+    const s = app.listen(0, "127.0.0.1", () => resolve(s));
+  });
+
+  const { port } = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    await fn(baseUrl);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+  }
+}
+
+test("GET /api/v1/health returns valid HealthResponse", async () => {
+  await withServer(async (baseUrl) => {
+    const res = await fetch(`${baseUrl}/api/v1/health`);
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(HealthResponseSchema.safeParse(json).success, true);
+  });
+});
+
+test("GET /api/v1/locations/search validates query and returns matching cities", async () => {
+  await withServer(async (baseUrl) => {
+    const badRes = await fetch(`${baseUrl}/api/v1/locations/search?q=`);
+    assert.equal(badRes.status, 400);
+    const badJson = await badRes.json();
+    assert.equal(ErrorResponseSchema.safeParse(badJson).success, true);
+
+    const okRes = await fetch(`${baseUrl}/api/v1/locations/search?q=yogya`);
+    assert.equal(okRes.status, 200);
+    const okJson = await okRes.json();
+    const parsed = LocationSearchResponseSchema.safeParse(okJson);
+    assert.equal(parsed.success, true);
+    if (parsed.success) {
+      assert.equal(parsed.data.results[0].slug, "yogyakarta");
+    }
+  });
+});
+
+test("GET /api/v1/aqi/current returns nearest location and validates coords", async () => {
+  await withServer(async (baseUrl) => {
+    const badRes = await fetch(`${baseUrl}/api/v1/aqi/current?lat=999&lon=110`);
+    assert.equal(badRes.status, 400);
+
+    const okRes = await fetch(
+      `${baseUrl}/api/v1/aqi/current?lat=-7.79&lon=110.36`,
+    );
+    assert.equal(okRes.status, 200);
+    const okJson = await okRes.json();
+    assert.equal(CurrentAqiResponseSchema.safeParse(okJson).success, true);
+  });
+});
+
+test("GET /api/v1/forecast/:locationId and /recommendations/:locationId return valid contracts", async () => {
+  await withServer(async (baseUrl) => {
+    const forecastRes = await fetch(`${baseUrl}/api/v1/forecast/1`);
+    assert.equal(forecastRes.status, 200);
+    assert.equal(
+      ForecastResponseSchema.safeParse(await forecastRes.json()).success,
+      true,
+    );
+
+    const recoRes = await fetch(`${baseUrl}/api/v1/recommendations/1`);
+    assert.equal(recoRes.status, 200);
+    assert.equal(
+      RecommendationResponseSchema.safeParse(await recoRes.json()).success,
+      true,
+    );
+
+    const missingRes = await fetch(`${baseUrl}/api/v1/forecast/999`);
+    assert.equal(missingRes.status, 404);
+  });
+});
+
+test("Protected /me/profile requires auth and supports GET and PATCH", async () => {
+  await withServer(async (baseUrl) => {
+    const unauthRes = await fetch(`${baseUrl}/api/v1/me/profile`);
+    assert.equal(unauthRes.status, 401);
+
+    const getRes = await fetch(`${baseUrl}/api/v1/me/profile`, {
+      headers: { Authorization: "Bearer valid-token" },
+    });
+    assert.equal(getRes.status, 200);
+    assert.equal(
+      ProfileSchema.safeParse(await getRes.json()).success,
+      true,
+    );
+
+    const patchRes = await fetch(`${baseUrl}/api/v1/me/profile`, {
+      method: "PATCH",
+      headers: {
+        Authorization: "Bearer valid-token",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        displayName: "Aufa",
+        conditions: ["asma"],
+        alertThreshold: 80,
+      }),
+    });
+    assert.equal(patchRes.status, 200);
+    const updated = await patchRes.json();
+    assert.equal(updated.displayName, "Aufa");
+    assert.deepEqual(updated.conditions, ["asma"]);
+    assert.equal(updated.alertThreshold, 80);
+  });
+});
+
+test("Protected /me/favorites supports CRUD and 409 conflict", async () => {
+  await withServer(async (baseUrl) => {
+    const headers = {
+      Authorization: "Bearer valid-token",
+      "Content-Type": "application/json",
+    };
+
+    const createRes = await fetch(`${baseUrl}/api/v1/me/favorites`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ locationId: 1 }),
+    });
+    assert.equal(createRes.status, 201);
+    assert.equal(
+      FavoriteSchema.safeParse(await createRes.json()).success,
+      true,
+    );
+
+    const conflictRes = await fetch(`${baseUrl}/api/v1/me/favorites`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ locationId: 1 }),
+    });
+    assert.equal(conflictRes.status, 409);
+
+    const listRes = await fetch(`${baseUrl}/api/v1/me/favorites`, {
+      headers: { Authorization: "Bearer valid-token" },
+    });
+    assert.equal(listRes.status, 200);
+    const listJson = await listRes.json();
+    assert.equal(FavoritesResponseSchema.safeParse(listJson).success, true);
+    assert.equal(listJson.favorites.length, 1);
+
+    const delRes = await fetch(`${baseUrl}/api/v1/me/favorites/1`, {
+      method: "DELETE",
+      headers: { Authorization: "Bearer valid-token" },
+    });
+    assert.equal(delRes.status, 204);
+  });
+});

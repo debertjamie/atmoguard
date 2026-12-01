@@ -13,8 +13,11 @@
   "scripts": {
     "dev:backend": "npm run dev --workspace=apps/backend",
     "dev:frontend": "npm run dev --workspace=apps/frontend",
+    "build:shared": "npm run build --workspace=packages/shared",
     "build:backend": "npm run build --workspace=apps/backend",
-    "build:frontend": "npm run build --workspace=apps/frontend"
+    "build:frontend": "npm run build --workspace=apps/frontend",
+    "test:shared": "npm test --workspace=packages/shared",
+    "test:backend": "npm test --workspace=apps/backend"
   },
   "repository": {
     "type": "git",
