@@ -20,6 +20,7 @@ import {
 import { createApp } from "./app";
 import { resetCheckinStoreForTest } from "./services/checkinService";
 import { resetMeStoreForTest } from "./services/meService";
+import { decryptPii, encryptPii } from "./utils/crypto";
 
 async function withServer(fn: (baseUrl: string) => Promise<void>) {
   resetMeStoreForTest();
@@ -246,4 +247,44 @@ test("Protected /me/checkins supports idempotency and updates /me/threshold samp
     );
     assert.equal(thresholdJson.nSamples, 1);
   });
+});
+
+test("Protected /me/push-subscriptions, /me/report, and /webhooks/clerk work as expected", async () => {
+  await withServer(async (baseUrl) => {
+    const pushRes = await fetch(`${baseUrl}/api/v1/me/push-subscriptions`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer valid-token",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        endpoint: "https://fcm.googleapis.com/fcm/send/example-sub",
+        keys: { p256dh: "key-p256dh", auth: "key-auth" },
+      }),
+    });
+    assert.equal(pushRes.status, 201);
+
+    const reportRes = await fetch(`${baseUrl}/api/v1/me/report?week=2026-W48`, {
+      headers: { Authorization: "Bearer valid-token" },
+    });
+    assert.equal(reportRes.status, 200);
+    const reportJson = await reportRes.json();
+    assert.equal(reportJson.week, "2026-W48");
+    assert.match(reportJson.disclaimer, /bukan alat diagnosis/i);
+
+    const webhookRes = await fetch(`${baseUrl}/api/v1/webhooks/clerk`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "user.created", data: { id: "user_1" } }),
+    });
+    assert.equal(webhookRes.status, 200);
+  });
+});
+
+test("encryptPii and decryptPii round-trip WhatsApp numbers securely", () => {
+  process.env.WA_ENCRYPTION_KEY = "a".repeat(64);
+  const phone = "+6281234567890";
+  const encrypted = encryptPii(phone);
+  assert.notEqual(encrypted, phone);
+  assert.equal(decryptPii(encrypted), phone);
 });

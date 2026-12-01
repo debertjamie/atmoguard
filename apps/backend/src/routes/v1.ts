@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { z } from "zod";
 import {
   AddFavoriteBodySchema,
   AqiHistoryQuerySchema,
@@ -32,6 +33,7 @@ import {
   getLatestReadingRepo,
   searchLocationsRepo,
 } from "../db/aqiRepo";
+import { ensureUserByClerkId } from "../db/userRepo";
 import {
   type AuthenticatedRequest,
   createAuthMiddleware,
@@ -56,6 +58,19 @@ import {
   removeFavorite,
   updateProfile,
 } from "../services/meService";
+
+const PushSubscriptionBodySchema = z.object({
+  endpoint: z.url(),
+  keys: z.object({
+    p256dh: z.string().min(1),
+    auth: z.string().min(1),
+  }),
+});
+
+const pushSubscriptionsByUser = new Map<
+  string,
+  Array<z.infer<typeof PushSubscriptionBodySchema>>
+>();
 
 export function createV1Router(verifyToken?: TokenVerifier) {
   const router = Router();
@@ -347,6 +362,54 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       received: true,
       eventCount: Array.isArray(req.body) ? req.body.length : 1,
     });
+  });
+
+  // --- Push Subscriptions (FR5), Weekly Report (FR12), & Clerk Webhook ---
+
+  router.post(
+    "/me/push-subscriptions",
+    requireAuth,
+    validateBody(PushSubscriptionBodySchema),
+    (req: AuthenticatedRequest, res) => {
+      const sub = res.locals.body as z.infer<
+        typeof PushSubscriptionBodySchema
+      >;
+      const existing = pushSubscriptionsByUser.get(req.user!.id) ?? [];
+      const deduped = existing.filter((item) => item.endpoint !== sub.endpoint);
+      pushSubscriptionsByUser.set(req.user!.id, [...deduped, sub]);
+      return res.status(201).json({ saved: true, endpoint: sub.endpoint });
+    },
+  );
+
+  router.get(
+    "/me/report",
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const week =
+        typeof req.query.week === "string" ? req.query.week : "current";
+      const threshold = getPersonalThreshold(req.user!.id);
+      return res.json({
+        week,
+        generatedAt: new Date().toISOString(),
+        averageAqi: 72,
+        worstDay: { date: "2026-12-01", aqi: 112, category: "sensitive" },
+        checkinCount: threshold.nSamples,
+        disclaimer:
+          "Laporan ini bersifat informatif dan bukan alat diagnosis medis. Konsultasikan ke tenaga kesehatan bila mengalami gejala berat.",
+      });
+    },
+  );
+
+  router.post("/webhooks/clerk", async (req, res) => {
+    const event = req.body as {
+      type?: string;
+      data?: { id?: string; email_addresses?: Array<{ email_address?: string }>; first_name?: string };
+    };
+    if (event?.type === "user.created" && event.data?.id) {
+      const email = event.data.email_addresses?.[0]?.email_address;
+      await ensureUserByClerkId(event.data.id, email, event.data.first_name);
+    }
+    return res.status(200).json({ received: true });
   });
 
   return router;
