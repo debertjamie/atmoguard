@@ -40,6 +40,7 @@ import {
   type TokenVerifier,
 } from "../middleware/auth";
 import { edgeCache } from "../middleware/edgeCache";
+import { authRateLimiter } from "../middleware/rateLimit";
 import {
   sendError,
   validateBody,
@@ -203,13 +204,14 @@ export function createV1Router(verifyToken?: TokenVerifier) {
 
   // --- Authenticated /me endpoints ---
 
-  router.get("/me/profile", requireAuth, (req: AuthenticatedRequest, res) => {
+  router.get("/me/profile", authRateLimiter, requireAuth, (req: AuthenticatedRequest, res) => {
     const profile = getProfile(req.user!.id, req.user?.email);
     return res.json(profile);
   });
 
   router.patch(
     "/me/profile",
+    authRateLimiter,
     requireAuth,
     validateBody(UpdateProfileBodySchema),
     (req: AuthenticatedRequest, res) => {
@@ -221,6 +223,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
 
   router.get(
     "/me/favorites",
+    authRateLimiter,
     requireAuth,
     (req: AuthenticatedRequest, res) => {
       const body: FavoritesResponse = {
@@ -232,6 +235,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
 
   router.post(
     "/me/favorites",
+    authRateLimiter,
     requireAuth,
     validateBody(AddFavoriteBodySchema),
     (req: AuthenticatedRequest, res) => {
@@ -246,6 +250,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
 
   router.delete(
     "/me/favorites/:locationId",
+    authRateLimiter,
     requireAuth,
     validateParams(LocationIdParamSchema),
     (req: AuthenticatedRequest, res) => {
@@ -300,6 +305,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
 
   router.post(
     "/me/checkins",
+    authRateLimiter,
     requireAuth,
     validateBody(CreateCheckinSchema),
     (req: AuthenticatedRequest, res) => {
@@ -311,6 +317,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
 
   router.get(
     "/me/threshold",
+    authRateLimiter,
     requireAuth,
     (req: AuthenticatedRequest, res) => {
       const body = getPersonalThreshold(req.user!.id);
@@ -344,6 +351,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
 
   router.post(
     "/schools/:id/broadcast",
+    authRateLimiter,
     requireAuth,
     validateParams(IdParamSchema),
     (_req, res) => {
@@ -368,6 +376,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
 
   router.post(
     "/me/push-subscriptions",
+    authRateLimiter,
     requireAuth,
     validateBody(PushSubscriptionBodySchema),
     (req: AuthenticatedRequest, res) => {
@@ -383,6 +392,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
 
   router.get(
     "/me/report",
+    authRateLimiter,
     requireAuth,
     (req: AuthenticatedRequest, res) => {
       const week =
