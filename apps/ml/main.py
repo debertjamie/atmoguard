@@ -23,12 +23,20 @@ app = FastAPI(
     version="1.0.0",
 )
 
+
 class PredictRequest(BaseModel):
     latitude: float | None = Field(default=None, description="Koordinat lintang lokasi")
     longitude: float | None = Field(default=None, description="Koordinat bujur lokasi")
-    city: str | None = Field(default=None, description="Nama kota (opsional jika latitude & longitude tidak diisi)")
-    forecast_hours: int = Field(default=3, ge=1, le=24, description="Horizon prediksi dalam jam")
-    threshold_aqi: int = Field(default=100, ge=0, le=500, description="Ambang batas trigger notifikasi AQI")
+    city: str | None = Field(
+        default=None,
+        description="Nama kota (opsional jika latitude & longitude tidak diisi)",
+    )
+    forecast_hours: int = Field(
+        default=3, ge=1, le=24, description="Horizon prediksi dalam jam"
+    )
+    threshold_aqi: int = Field(
+        default=100, ge=0, le=500, description="Ambang batas trigger notifikasi AQI"
+    )
 
 
 @app.get("/health")
@@ -55,7 +63,10 @@ def predict_air_quality(req: PredictRequest):
 
     current_data = fetch_and_clean_air_quality(latitude=lat, longitude=lon)
     if current_data is None:
-        raise HTTPException(status_code=502, detail="Gagal mengambil data kualitas udara dari Open-Meteo.")
+        raise HTTPException(
+            status_code=502,
+            detail="Gagal mengambil data kualitas udara dari Open-Meteo.",
+        )
 
     current_aqi = int(current_data["AQI_US"])
     ispu_info = calculate_ispu(

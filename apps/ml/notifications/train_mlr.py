@@ -17,7 +17,9 @@ except ImportError:
     from apps.ml.air_quality import get_user_location
 
 
-def train_and_save_mlr_model(lat, lon, forecast_hours=3, model_filename="mlr_aqi_model.pkl"):
+def train_and_save_mlr_model(
+    lat, lon, forecast_hours=3, model_filename="mlr_aqi_model.pkl"
+):
     """
     Melatih model Multiple Linear Regression menggunakan data histori 7 hari
     dan menyimpannya ke dalam file .pkl
@@ -29,21 +31,21 @@ def train_and_save_mlr_model(lat, lon, forecast_hours=3, model_filename="mlr_aqi
         "longitude": lon,
         "hourly": ["pm2_5", "pm10", "carbon_dioxide", "ozone", "us_aqi"],
         "past_days": 7,
-        "timezone": "auto"
+        "timezone": "auto",
     }
 
     try:
         response = requests.get(url, params=params, timeout=15).json()
-        df = pd.DataFrame(response['hourly'])
-        df['time'] = pd.to_datetime(df['time'])
+        df = pd.DataFrame(response["hourly"])
+        df["time"] = pd.to_datetime(df["time"])
 
         features = ["pm2_5", "pm10", "carbon_dioxide", "ozone", "us_aqi"]
-        df['target_aqi'] = df['us_aqi'].shift(-forecast_hours)
+        df["target_aqi"] = df["us_aqi"].shift(-forecast_hours)
 
-        clean_df = df.dropna(subset=['target_aqi'] + features)
+        clean_df = df.dropna(subset=["target_aqi"] + features)
 
         X = clean_df[features]
-        y = clean_df['target_aqi']
+        y = clean_df["target_aqi"]
 
         X_train, X_test, y_train, y_test = train_test_split(
             X, y, test_size=0.2, random_state=42, shuffle=False

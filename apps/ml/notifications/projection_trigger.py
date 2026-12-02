@@ -20,7 +20,9 @@ except ImportError:
     )
 
 
-def predict_and_trigger(lat: float, lon: float, forecast_hours: int = 3, threshold_aqi: int = 100) -> dict | None:
+def predict_and_trigger(
+    lat: float, lon: float, forecast_hours: int = 3, threshold_aqi: int = 100
+) -> dict | None:
     model_path = os.path.join(os.path.dirname(__file__), "mlr_aqi_model.pkl")
 
     if not os.path.exists(model_path):
@@ -34,13 +36,17 @@ def predict_and_trigger(lat: float, lon: float, forecast_hours: int = 3, thresho
         print("Gagal mengambil data real-time.")
         return None
 
-    input_data = pd.DataFrame([{
-        "pm2_5": current_data["PM2.5 (µg/m³)"],
-        "pm10": current_data["PM10 (µg/m³)"],
-        "carbon_dioxide": current_data["CO2 (ppm)"],
-        "ozone": current_data["O3 (µg/m³)"],
-        "us_aqi": current_data["AQI_US"]
-    }])
+    input_data = pd.DataFrame(
+        [
+            {
+                "pm2_5": current_data["PM2.5 (µg/m³)"],
+                "pm10": current_data["PM10 (µg/m³)"],
+                "carbon_dioxide": current_data["CO2 (ppm)"],
+                "ozone": current_data["O3 (µg/m³)"],
+                "us_aqi": current_data["AQI_US"],
+            }
+        ]
+    )
 
     current_aqi = int(current_data["AQI_US"])
     projected_aqi = max(0, round(model.predict(input_data)[0]))
@@ -49,7 +55,7 @@ def predict_and_trigger(lat: float, lon: float, forecast_hours: int = 3, thresho
     ispu_info = calculate_ispu(
         current_data["PM2.5 (µg/m³)"],
         current_data["PM10 (µg/m³)"],
-        current_data["O3 (µg/m³)"]
+        current_data["O3 (µg/m³)"],
     )
 
     # Logika Trigger Notifikasi (siap dipakai evaluate-alerts)
@@ -68,7 +74,9 @@ def predict_and_trigger(lat: float, lon: float, forecast_hours: int = 3, thresho
 
     print("\n=== HASIL PREDIKSI REAL-TIME (MLR) ===")
     print(f"AQI Saat Ini                  : {current_aqi}")
-    print(f"ISPU Saat Ini                 : {ispu_info['ISPU']} ({ispu_info['Kategori_ISPU']})")
+    print(
+        f"ISPU Saat Ini                 : {ispu_info['ISPU']} ({ispu_info['Kategori_ISPU']})"
+    )
     print(f"Proyeksi {forecast_hours} Jam Ke Depan      : {projected_aqi}")
     print(f"Laju Perubahan (Delta/Jam)    : {delta:+} poin/jam")
     print("--------------------------------------")

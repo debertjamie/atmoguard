@@ -1,4 +1,3 @@
-
 try:
     from air_quality import (
         calculate_ispu,
@@ -126,7 +125,9 @@ if __name__ == "__main__":
         print("=" * 50)
         print(f"Waktu          : {data_aqi['Waktu']}")
         print(f"AQI US         : {val_aqi} ({rekomendasi['category']})")
-        print(f"ISPU           : {ispu_info['ISPU']} ({ispu_info['Kategori_ISPU']} - Kritis: {ispu_info['Parameter_Kritis']})")
+        print(
+            f"ISPU           : {ispu_info['ISPU']} ({ispu_info['Kategori_ISPU']} - Kritis: {ispu_info['Parameter_Kritis']})"
+        )
         print(f"PM2.5          : {data_aqi['PM2.5 (µg/m³)']} µg/m³")
         print(f"PM10           : {data_aqi['PM10 (µg/m³)']} µg/m³")
         print("-" * 50)
