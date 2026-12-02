@@ -1,6 +1,9 @@
-import requests
+import logging
+
 import pandas as pd
-import numpy as np
+import requests
+
+logger = logging.getLogger(__name__)
 
 # ==========================================
 # 1. KATEGORI US AQI & KONVERSI ISPU INDONESIA
@@ -22,7 +25,6 @@ def get_aqi_category(aqi_value):
         return "Berbahaya (Hazardous)"
 
 
-# Breakpoints ISPU berdasarkan PermenLHK No. 14 Tahun 2020 (µg/m³)
 ISPU_BREAKPOINTS = {
     "pm2_5": [(0.0, 15.5, 0, 50), (15.6, 55.4, 51, 100), (55.5, 150.4, 101, 200), (150.5, 250.4, 201, 300), (250.5, 500.0, 301, 500)],
     "pm10":  [(0.0, 50.0, 0, 50), (50.1, 150.0, 51, 100), (150.1, 350.0, 101, 200), (350.1, 420.0, 201, 300), (420.1, 500.0, 301, 500)],
@@ -39,7 +41,7 @@ def calculate_sub_ispu(pollutant, concentration):
         return 0
     for x_b, x_a, i_b, i_a in breakpoints:
         if x_b <= concentration <= x_a:
-            return int(round(((i_a - i_b) / (x_a - x_b)) * (concentration - x_b) + i_b))
+            return round(((i_a - i_b) / (x_a - x_b)) * (concentration - x_b) + i_b)
     return 500 if concentration > breakpoints[-1][1] else 0
 
 
@@ -94,7 +96,7 @@ def get_coordinates_by_city(city_name):
         else:
             print(f"Tidak dapat menemukan lokasi untuk '{city_name}'. Menggunakan default Jakarta.")
             return -6.2088, 106.8456
-    except Exception as e:
+    except (requests.RequestException, ValueError, KeyError) as e:
         print(f"Gagal mendapatkan koordinat untuk '{city_name}'. Menggunakan default Jakarta. Error: {e}")
         return -6.2088, 106.8456
 
@@ -108,8 +110,8 @@ def get_user_location():
         if lat is not None and lon is not None:
             print(f"Lokasi pengguna terdeteksi: {city} (Latitude: {lat}, Longitude: {lon})")
             return lat, lon
-    except Exception:
-        pass
+    except (requests.RequestException, ValueError) as e:
+        logger.debug("Provider ipapi.co gagal: %s", e)
     
     # Provider 2: ip-api.com
     try:
@@ -118,8 +120,8 @@ def get_user_location():
             lat, lon, city = res.get('lat'), res.get('lon'), res.get('city')
             print(f"Lokasi pengguna terdeteksi: {city} (Latitude: {lat}, Longitude: {lon})")
             return lat, lon
-    except Exception:
-        pass
+    except (requests.RequestException, ValueError) as e:
+        logger.debug("Provider ip-api.com gagal: %s", e)
 
     # Provider 3: ipwho.is
     try:
@@ -128,10 +130,9 @@ def get_user_location():
             lat, lon, city = res.get('latitude'), res.get('longitude'), res.get('city')
             print(f"Lokasi pengguna terdeteksi: {city} (Latitude: {lat}, Longitude: {lon})")
             return lat, lon
-    except Exception:
-        pass
+    except (requests.RequestException, ValueError) as e:
+        logger.debug("Provider ipwho.is gagal: %s", e)
             
-    # Perbaikan indentasi fallback (di kode lama blok ini sempat berada di dalam try Provider 3)
     print("Gagal mengambil data IP. Menggunakan default Jakarta.")
     return -6.2088, 106.8456
 
@@ -159,77 +160,10 @@ def fetch_and_clean_air_quality(latitude, longitude, start_date=None, end_date=N
 
     if response.status_code != 200:
         print(f"Terjadi kesalahan saat mengunduh data: {response.status_code}")
-        return None
+        return
     
     raw_json = response.json()['hourly']
     df = pd.DataFrame(raw_json)
     print("Membersihkan data...")
     
     df['time'] = pd.to_datetime(df['time'])
-    df = df.drop_duplicates(subset='time').sort_values('time').reset_index(drop=True)
-    
-    sensor_columns = ['pm2_5', 'pm10', 'carbon_dioxide', 'ozone', 'us_aqi']
-    df[sensor_columns] = df[sensor_columns].interpolate(method='linear')
-    df[sensor_columns] = df[sensor_columns].fillna(df[sensor_columns].mean()).fillna(0)
-    
-    df[sensor_columns] = df[sensor_columns].round(2)
-    df['us_aqi'] = df['us_aqi'].astype(int)
-
-    # Hitung nilai ISPU untuk setiap baris waktu
-    df['ISPU'] = df.apply(
-        lambda row: calculate_ispu(row['pm2_5'], row['pm10'], row['ozone'])['ISPU'],
-        axis=1
-    )
-    
-    df.rename(columns={
-        'time': 'Waktu',
-        'pm2_5': 'PM2.5 (µg/m³)',
-        'pm10': 'PM10 (µg/m³)',
-        'carbon_dioxide': 'CO2 (ppm)',
-        'ozone': 'O3 (µg/m³)',
-        'us_aqi': 'AQI_US'
-    }, inplace=True)
-    
-    print("Data telah dibersihkan.")
-
-    # Opsi mengembalikan seluruh DataFrame (berguna untuk training model / penyimpanan Parquet)
-    if return_full_df:
-        return df
-
-    now = pd.Timestamp.now(tz=df['Waktu'].dt.tz).floor('h') if df['Waktu'].dt.tz is not None else pd.Timestamp.now().floor('h')
-    available_data = df[df['Waktu'] <= now]
-    if available_data.empty:
-        return None
-    return available_data.iloc[-1]
-
-
-if __name__ == "__main__":
-    print("=" * 45)
-    print("Pilih Mode Lokasi Kualitas Udara")
-    print("=" * 45)
-    print("1. Gunakan lokasi saat ini")
-    print("2. Cari berdasarkan nama daerah/kota")
-    
-    pilihan = input("Masukkan pilihan (1 atau 2): ").strip()
-    
-    if pilihan == "1":
-        LAT, LON = get_user_location()
-    elif pilihan == "2":
-        kota = input("Masukkan nama daerah/kota: ").strip()
-        LAT, LON = get_coordinates_by_city(kota)
-    else:
-        print("Pilihan tidak valid. Menggunakan lokasi default.")
-        LAT, LON = -6.2088, 106.8456
-
-    hasil = fetch_and_clean_air_quality(latitude=LAT, longitude=LON)
-    
-    if hasil is not None:
-        aqi_val = int(hasil['AQI_US'])
-        ispu_info = calculate_ispu(hasil['PM2.5 (µg/m³)'], hasil['PM10 (µg/m³)'], hasil['O3 (µg/m³)'])
-        
-        hasil['Kategori_AQI'] = get_aqi_category(aqi_val)
-        hasil['Kategori_ISPU'] = ispu_info['Kategori_ISPU']
-        hasil['Parameter_Kritis_ISPU'] = ispu_info['Parameter_Kritis']
-        
-        print("\n=== Hasil Data Kualitas Udara Real-Time ===")
-        print(hasil)

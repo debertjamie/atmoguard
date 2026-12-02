@@ -1,14 +1,15 @@
 import os
 import sys
+
 from fastapi.testclient import TestClient
 
 ML_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ML_DIR not in sys.path:
     sys.path.insert(0, ML_DIR)
 
-from air_quality import calculate_sub_ispu, calculate_ispu, get_aqi_category
-from recommendations import get_health_recommendation
+from air_quality import calculate_ispu, calculate_sub_ispu, get_aqi_category
 from main import app
+from recommendations import get_health_recommendation
 
 client = TestClient(app)
 

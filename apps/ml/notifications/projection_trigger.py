@@ -1,14 +1,23 @@
-import sys
 import os
-import pandas as pd
+import sys
+
 import joblib
+import pandas as pd
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 try:
-    from air_quality import get_user_location, fetch_and_clean_air_quality, calculate_ispu
+    from air_quality import (
+        calculate_ispu,
+        fetch_and_clean_air_quality,
+        get_user_location,
+    )
 except ImportError:
-    from apps.ml.air_quality import get_user_location, fetch_and_clean_air_quality, calculate_ispu
+    from apps.ml.air_quality import (
+        calculate_ispu,
+        fetch_and_clean_air_quality,
+        get_user_location,
+    )
 
 
 def predict_and_trigger(lat: float, lon: float, forecast_hours: int = 3, threshold_aqi: int = 100) -> dict | None:
@@ -34,7 +43,7 @@ def predict_and_trigger(lat: float, lon: float, forecast_hours: int = 3, thresho
     }])
 
     current_aqi = int(current_data["AQI_US"])
-    projected_aqi = max(0, int(round(model.predict(input_data)[0])))
+    projected_aqi = max(0, round(model.predict(input_data)[0]))
     delta = round((projected_aqi - current_aqi) / forecast_hours, 2)
 
     ispu_info = calculate_ispu(

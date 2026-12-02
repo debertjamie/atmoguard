@@ -1,18 +1,17 @@
-import pandas as pd
 
 try:
     from air_quality import (
-        fetch_and_clean_air_quality,
-        get_user_location,
-        get_coordinates_by_city,
         calculate_ispu,
+        fetch_and_clean_air_quality,
+        get_coordinates_by_city,
+        get_user_location,
     )
 except ImportError:
     from apps.ml.air_quality import (
-        fetch_and_clean_air_quality,
-        get_user_location,
-        get_coordinates_by_city,
         calculate_ispu,
+        fetch_and_clean_air_quality,
+        get_coordinates_by_city,
+        get_user_location,
     )
 
 

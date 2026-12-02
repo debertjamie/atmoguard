@@ -1,12 +1,13 @@
-import sys
 import os
-import pandas as pd
-import numpy as np
-import requests
+import sys
+
 import joblib
-from sklearn.model_selection import train_test_split
+import numpy as np
+import pandas as pd
+import requests
 from sklearn.linear_model import LinearRegression
-from sklearn.metrics import r2_score, mean_absolute_error, mean_squared_error
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+from sklearn.model_selection import train_test_split
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -69,7 +70,7 @@ def train_and_save_mlr_model(lat, lon, forecast_hours=3, model_filename="mlr_aqi
 
         return {"model": model, "r2": r2, "mae": mae, "rmse": rmse}
 
-    except Exception as e:
+    except (requests.RequestException, ValueError, KeyError, OSError) as e:
         print(f"Gagal melatih model MLR: {e}")
         return None
 

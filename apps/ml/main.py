@@ -1,5 +1,6 @@
 import os
 import sys
+
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
@@ -8,13 +9,13 @@ if CURRENT_DIR not in sys.path:
     sys.path.insert(0, CURRENT_DIR)
 
 from air_quality import (
-    fetch_and_clean_air_quality,
-    get_coordinates_by_city,
-    get_aqi_category,
     calculate_ispu,
+    fetch_and_clean_air_quality,
+    get_aqi_category,
+    get_coordinates_by_city,
 )
-from recommendations import get_health_recommendation
 from notifications.projection_trigger import predict_and_trigger
+from recommendations import get_health_recommendation
 
 app = FastAPI(
     title="AtmoGuard ML Service",
