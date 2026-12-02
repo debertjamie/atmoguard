@@ -140,6 +140,17 @@ export function removeFavorite(authUserId: string, locationId: number): boolean 
   return true;
 }
 
+export function deleteUserMeData(authUserId: string): void {
+  profilesByUser.delete(authUserId);
+  favoritesByUser.delete(authUserId);
+}
+
+export function deleteUserMe(authUserId: string): boolean {
+  const hadProfile = profilesByUser.delete(authUserId);
+  const hadFavorites = favoritesByUser.delete(authUserId);
+  return hadProfile || hadFavorites;
+}
+
 export function resetMeStoreForTest(): void {
   profilesByUser.clear();
   favoritesByUser.clear();

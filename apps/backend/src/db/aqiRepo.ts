@@ -6,6 +6,7 @@ import {
   fixtures,
   type Location,
 } from "@atmoguard/shared";
+import { getPgPool, isPgConfigured } from "../config/pg";
 import { getSupabaseClient, isSupabaseConfigured } from "../config/supabase";
 
 const FALLBACK_LOCATIONS: Location[] = fixtures.fixtureLocations;
@@ -16,6 +17,10 @@ function slugify(name: string): string {
     .trim()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
+}
+
+function sanitizePostgrestFilterValue(raw: string): string {
+  return raw.replace(/[,().*%_\\]/g, " ").trim();
 }
 
 export function haversineKm(
@@ -34,14 +39,42 @@ export function haversineKm(
   return Number((2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(2));
 }
 
-function sanitizePostgrestFilterValue(raw: string): string {
-  return raw.replace(/[,().*%_\\]/g, " ").trim();
-}
-
 export async function searchLocationsRepo(
   q: string,
   limit: number,
 ): Promise<Location[]> {
+  if (isPgConfigured()) {
+    try {
+      const pattern = `%${q.trim()}%`;
+      const { rows } = await getPgPool().query<{
+        location_id: number;
+        nama_kota: string;
+        provinsi: string;
+        latitude: number;
+        longitude: number;
+      }>(
+        `SELECT location_id, nama_kota, provinsi, latitude, longitude
+         FROM locations
+         WHERE nama_kota ILIKE $1 OR provinsi ILIKE $1
+         ORDER BY location_id ASC
+         LIMIT $2`,
+        [pattern, limit],
+      );
+      if (rows.length > 0) {
+        return rows.map((row) => ({
+          id: Number(row.location_id),
+          name: row.nama_kota,
+          slug: slugify(row.nama_kota),
+          province: row.provinsi,
+          lat: Number(row.latitude),
+          lon: Number(row.longitude),
+        }));
+      }
+    } catch {
+      // Fall back to Supabase or fixtures if DB is unreachable
+    }
+  }
+
   const safeQuery = sanitizePostgrestFilterValue(q);
   if (isSupabaseConfigured() && safeQuery.length > 0) {
     const supabase = getSupabaseClient();
@@ -74,6 +107,37 @@ export async function searchLocationsRepo(
 export async function findLocationByIdRepo(
   locationId: number,
 ): Promise<Location | null> {
+  if (isPgConfigured()) {
+    try {
+      const { rows } = await getPgPool().query<{
+        location_id: number;
+        nama_kota: string;
+        provinsi: string;
+        latitude: number;
+        longitude: number;
+      }>(
+        `SELECT location_id, nama_kota, provinsi, latitude, longitude
+         FROM locations
+         WHERE location_id = $1
+         LIMIT 1`,
+        [locationId],
+      );
+      if (rows[0]) {
+        const row = rows[0];
+        return {
+          id: Number(row.location_id),
+          name: row.nama_kota,
+          slug: slugify(row.nama_kota),
+          province: row.provinsi,
+          lat: Number(row.latitude),
+          lon: Number(row.longitude),
+        };
+      }
+    } catch {
+      // Fall back
+    }
+  }
+
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
@@ -103,7 +167,33 @@ export async function findNearestLocationRepo(
 ): Promise<{ location: Location; distanceKm: number }> {
   let candidates = FALLBACK_LOCATIONS;
 
-  if (isSupabaseConfigured()) {
+  if (isPgConfigured()) {
+    try {
+      const { rows } = await getPgPool().query<{
+        location_id: number;
+        nama_kota: string;
+        provinsi: string;
+        latitude: number;
+        longitude: number;
+      }>(
+        `SELECT location_id, nama_kota, provinsi, latitude, longitude
+         FROM locations
+         LIMIT 100`,
+      );
+      if (rows.length > 0) {
+        candidates = rows.map((row) => ({
+          id: Number(row.location_id),
+          name: row.nama_kota,
+          slug: slugify(row.nama_kota),
+          province: row.provinsi,
+          lat: Number(row.latitude),
+          lon: Number(row.longitude),
+        }));
+      }
+    } catch {
+      // Fall back
+    }
+  } else if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from("locations")
@@ -136,9 +226,70 @@ export async function findNearestLocationRepo(
   return { location: nearest, distanceKm: minDistance };
 }
 
+function mapReadingRow(
+  locationId: number,
+  row: {
+    aqi_value: number;
+    pm25: number | null;
+    pm10: number | null;
+    o3: number | null;
+    timestamp: string | Date;
+  },
+): AqiReading {
+  const aqi = Number(row.aqi_value);
+  const pm25 = row.pm25 !== null ? Number(row.pm25) : null;
+  const ispu = pm25 !== null ? calculateIspuFromPm25(pm25) : null;
+  const ts = new Date(row.timestamp);
+  const ageMs = Date.now() - ts.getTime();
+
+  return {
+    locationId,
+    observedAt: ts.toISOString(),
+    aqi,
+    category: categoryForAqi(aqi),
+    ispu,
+    ispuCategory: ispu !== null ? categoryForIspu(ispu) : null,
+    dominantPollutant: "pm25",
+    pollutants: {
+      pm25,
+      pm10: row.pm10 !== null ? Number(row.pm10) : null,
+      o3: row.o3 !== null ? Number(row.o3) : null,
+      no2: null,
+      so2: null,
+      co: null,
+    },
+    source: "open-meteo",
+    stale: ageMs > 3 * 60 * 60 * 1000,
+  };
+}
+
 export async function getLatestReadingRepo(
   locationId: number,
 ): Promise<AqiReading> {
+  if (isPgConfigured()) {
+    try {
+      const { rows } = await getPgPool().query<{
+        aqi_value: number;
+        pm25: number | null;
+        pm10: number | null;
+        o3: number | null;
+        timestamp: Date;
+      }>(
+        `SELECT aqi_value, pm25, pm10, o3, "timestamp"
+         FROM air_quality_data
+         WHERE location_id = $1
+         ORDER BY "timestamp" DESC
+         LIMIT 1`,
+        [locationId],
+      );
+      if (rows[0]) {
+        return mapReadingRow(locationId, rows[0]);
+      }
+    } catch {
+      // Fall back
+    }
+  }
+
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
@@ -150,30 +301,7 @@ export async function getLatestReadingRepo(
       .maybeSingle();
 
     if (!error && data) {
-      const aqi = data.aqi_value;
-      const pm25 = data.pm25;
-      const ispu = pm25 !== null ? calculateIspuFromPm25(pm25) : null;
-      const ageMs = Date.now() - new Date(data.timestamp).getTime();
-
-      return {
-        locationId,
-        observedAt: new Date(data.timestamp).toISOString(),
-        aqi,
-        category: categoryForAqi(aqi),
-        ispu,
-        ispuCategory: ispu !== null ? categoryForIspu(ispu) : null,
-        dominantPollutant: "pm25",
-        pollutants: {
-          pm25: data.pm25,
-          pm10: data.pm10,
-          o3: data.o3,
-          no2: null,
-          so2: null,
-          co: null,
-        },
-        source: "open-meteo",
-        stale: ageMs > 3 * 60 * 60 * 1000,
-      };
+      return mapReadingRow(locationId, data);
     }
   }
 
@@ -187,8 +315,34 @@ export async function getAqiHistoryRepo(
   locationId: number,
   hours: number,
 ): Promise<Array<{ at: string; aqi: number; pm25: number | null }>> {
+  const sinceIso = new Date(Date.now() - hours * 3600 * 1000).toISOString();
+
+  if (isPgConfigured()) {
+    try {
+      const { rows } = await getPgPool().query<{
+        aqi_value: number;
+        pm25: number | null;
+        timestamp: Date;
+      }>(
+        `SELECT aqi_value, pm25, "timestamp"
+         FROM air_quality_data
+         WHERE location_id = $1 AND "timestamp" >= $2
+         ORDER BY "timestamp" ASC`,
+        [locationId, sinceIso],
+      );
+      if (rows.length > 0) {
+        return rows.map((row) => ({
+          at: new Date(row.timestamp).toISOString(),
+          aqi: Number(row.aqi_value),
+          pm25: row.pm25 !== null ? Number(row.pm25) : null,
+        }));
+      }
+    } catch {
+      // Fall back
+    }
+  }
+
   if (isSupabaseConfigured()) {
-    const sinceIso = new Date(Date.now() - hours * 3600 * 1000).toISOString();
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from("air_quality_data")

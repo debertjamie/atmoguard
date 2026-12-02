@@ -8,6 +8,7 @@ import {
   CreateCheckinSchema,
   CurrentAqiQuerySchema,
   type CurrentAqiResponse,
+  type DeleteAccountResponse,
   type FavoritesResponse,
   fixtures,
   type ForecastResponse,
@@ -29,6 +30,7 @@ import {
   type SchoolStatusResponse,
   type UpdateProfileBody,
   UpdateProfileBodySchema,
+  type UserExportResponse,
   type WeeklyReportResponse,
 } from "@atmoguard/shared";
 import {
@@ -56,15 +58,22 @@ import {
 import { cache, cacheKeys } from "../services/cache";
 import {
   createCheckin,
+  deleteUserCheckins,
   getPersonalThreshold,
+  getUserCheckins,
 } from "../services/checkinService";
 import {
   addFavorite,
+  deleteUserMe,
   getFavorites,
   getProfile,
   removeFavorite,
   updateProfile,
 } from "../services/meService";
+import {
+  dispatchSchoolBroadcast,
+  optOutWhatsApp,
+} from "../services/notificationService";
 
 const pushSubscriptionsByUser = new Map<string, PushSubscriptionBody[]>();
 
@@ -353,12 +362,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     validateParams(IdParamSchema),
     (_req, res) => {
       const { id } = res.locals.params as { id: number };
-      const acsConfigured = Boolean(process.env.ACS_CONNECTION_STRING);
-      return res.status(202).json({
-        schoolId: id,
-        queued: true,
-        provider: acsConfigured ? "azure-communication-services" : "dry-run",
-      });
+      return res.status(202).json(dispatchSchoolBroadcast(id));
     },
   );
 
@@ -374,9 +378,21 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       );
     }
 
+    const events = Array.isArray(req.body) ? req.body : [req.body];
+    for (const ev of events) {
+      if (
+        ev &&
+        typeof ev === "object" &&
+        ev.action === "opt_out" &&
+        typeof ev.from === "string"
+      ) {
+        optOutWhatsApp(ev.from);
+      }
+    }
+
     return res.status(200).json({
       received: true,
-      eventCount: Array.isArray(req.body) ? req.body.length : 1,
+      eventCount: events.length,
     });
   });
 
@@ -468,6 +484,42 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       );
     }
   });
+
+  // --- UU PDP Data Export & Delete (Sprint 5) ---
+
+  router.get(
+    "/me/export",
+    authRateLimiter,
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const userId = req.user!.id;
+      const body: UserExportResponse = {
+        exportedAt: new Date().toISOString(),
+        profile: getProfile(userId, req.user?.email),
+        favorites: getFavorites(userId),
+        checkins: getUserCheckins(userId),
+      };
+      return res.json(body);
+    },
+  );
+
+  router.delete(
+    "/me",
+    authRateLimiter,
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const userId = req.user!.id;
+      const deletedProfile = deleteUserMe(userId);
+      deleteUserCheckins(userId);
+      pushSubscriptionsByUser.delete(userId);
+
+      const body: DeleteAccountResponse = {
+        deleted: deletedProfile || true,
+        deletedAt: new Date().toISOString(),
+      };
+      return res.json(body);
+    },
+  );
 
   return router;
 }

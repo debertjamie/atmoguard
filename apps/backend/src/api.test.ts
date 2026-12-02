@@ -5,6 +5,7 @@ import {
   ApiErrorSchema,
   CheckinRecordSchema,
   CurrentAqiResponseSchema,
+  DeleteAccountResponseSchema,
   FavoriteSchema,
   FavoritesResponseSchema,
   ForecastResponseSchema,
@@ -16,15 +17,21 @@ import {
   ProfileSchema,
   RecommendationResponseSchema,
   SchoolStatusResponseSchema,
+  UserExportResponseSchema,
 } from "@atmoguard/shared";
 import { createApp } from "./app";
 import { resetCheckinStoreForTest } from "./services/checkinService";
 import { resetMeStoreForTest } from "./services/meService";
+import {
+  isOptedOutWhatsApp,
+  resetNotificationStoreForTest,
+} from "./services/notificationService";
 import { decryptPii, encryptPii } from "./utils/crypto";
 
 async function withServer(fn: (baseUrl: string) => Promise<void>) {
   resetMeStoreForTest();
   resetCheckinStoreForTest();
+  resetNotificationStoreForTest();
   const app = createApp({
     verifyToken: async (token) => {
       if (token === "valid-token") {
@@ -310,4 +317,55 @@ test("encryptPii and decryptPii round-trip WhatsApp numbers securely", () => {
   const encrypted = encryptPii(phone);
   assert.notEqual(encrypted, phone);
   assert.equal(decryptPii(encrypted), phone);
+});
+
+test("UU PDP /me/export, DELETE /me, and WhatsApp opt-out webhook work as expected", async () => {
+  await withServer(async (baseUrl) => {
+    const authHeaders = {
+      Authorization: "Bearer valid-token",
+      "Content-Type": "application/json",
+    };
+
+    await fetch(`${baseUrl}/api/v1/me/favorites`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ locationId: 1 }),
+    });
+
+    const exportRes = await fetch(`${baseUrl}/api/v1/me/export`, {
+      headers: { Authorization: "Bearer valid-token" },
+    });
+    assert.equal(exportRes.status, 200);
+    const exportJson = await exportRes.json();
+    assert.equal(UserExportResponseSchema.safeParse(exportJson).success, true);
+    assert.equal(exportJson.favorites.length, 1);
+
+    const deleteRes = await fetch(`${baseUrl}/api/v1/me`, {
+      method: "DELETE",
+      headers: { Authorization: "Bearer valid-token" },
+    });
+    assert.equal(deleteRes.status, 200);
+    assert.equal(
+      DeleteAccountResponseSchema.safeParse(await deleteRes.json()).success,
+      true,
+    );
+
+    const afterExport = await fetch(`${baseUrl}/api/v1/me/export`, {
+      headers: { Authorization: "Bearer valid-token" },
+    });
+    const afterJson = await afterExport.json();
+    assert.equal(afterJson.favorites.length, 0);
+
+    process.env.ACS_WEBHOOK_SECRET = "test-acs-secret";
+    const waRes = await fetch(`${baseUrl}/api/v1/webhooks/whatsapp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-acs-webhook-secret": "test-acs-secret",
+      },
+      body: JSON.stringify({ action: "opt_out", from: "+6281234567890" }),
+    });
+    assert.equal(waRes.status, 200);
+    assert.equal(isOptedOutWhatsApp("+6281234567890"), true);
+  });
 });
