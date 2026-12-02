@@ -10,14 +10,14 @@ export interface LocationReading {
   co: number;
 }
 
-/** Mocked readings echoing the Figma prototype data. */
+/** Data tiruan sesuai prototipe Figma. */
 export const LOCATIONS: LocationReading[] = [
-  { id: "wjkt", city: "West Jakarta", region: "DKI Jakarta", aqi: 70, pm25: 21, pm10: 48, o3: 32, no2: 18, co: 0.6 },
-  { id: "cjkt", city: "Central Jakarta", region: "DKI Jakarta", aqi: 88, pm25: 29, pm10: 61, o3: 41, no2: 24, co: 0.8 },
+  { id: "wjkt", city: "Jakarta Barat", region: "DKI Jakarta", aqi: 70, pm25: 21, pm10: 48, o3: 32, no2: 18, co: 0.6 },
+  { id: "cjkt", city: "Jakarta Pusat", region: "DKI Jakarta", aqi: 88, pm25: 29, pm10: 61, o3: 41, no2: 24, co: 0.8 },
   { id: "tang", city: "Tangerang", region: "Banten", aqi: 95, pm25: 33, pm10: 70, o3: 44, no2: 27, co: 0.9 },
-  { id: "bksi", city: "Bekasi", region: "West Java", aqi: 112, pm25: 42, pm10: 88, o3: 52, no2: 31, co: 1.1 },
-  { id: "depk", city: "Depok", region: "West Java", aqi: 60, pm25: 17, pm10: 40, o3: 28, no2: 15, co: 0.5 },
-  { id: "bogr", city: "Bogor", region: "West Java", aqi: 42, pm25: 11, pm10: 28, o3: 22, no2: 11, co: 0.4 },
+  { id: "bksi", city: "Bekasi", region: "Jawa Barat", aqi: 112, pm25: 42, pm10: 88, o3: 52, no2: 31, co: 1.1 },
+  { id: "depk", city: "Depok", region: "Jawa Barat", aqi: 60, pm25: 17, pm10: 40, o3: 28, no2: 15, co: 0.5 },
+  { id: "bogr", city: "Bogor", region: "Jawa Barat", aqi: 42, pm25: 11, pm10: 28, o3: 22, no2: 11, co: 0.4 },
 ];
 
 export interface HourlyPoint {
@@ -26,31 +26,30 @@ export interface HourlyPoint {
 }
 
 export const HOURLY: HourlyPoint[] = [
-  { hour: "6AM", aqi: 48 },
-  { hour: "8AM", aqi: 62 },
-  { hour: "10AM", aqi: 70 },
-  { hour: "12PM", aqi: 84 },
-  { hour: "2PM", aqi: 95 },
-  { hour: "4PM", aqi: 88 },
-  { hour: "6PM", aqi: 76 },
-  { hour: "8PM", aqi: 64 },
+  { hour: "06.00", aqi: 48 },
+  { hour: "08.00", aqi: 62 },
+  { hour: "10.00", aqi: 70 },
+  { hour: "12.00", aqi: 84 },
+  { hour: "14.00", aqi: 95 },
+  { hour: "16.00", aqi: 88 },
+  { hour: "18.00", aqi: 76 },
+  { hour: "20.00", aqi: 64 },
 ];
 
 export interface ForecastDay {
   day: string;
   date: string;
   aqi: number;
-  risk: string;
 }
 
 export const FORECAST: ForecastDay[] = [
-  { day: "Thu", date: "Sep 25", aqi: 72, risk: "Moderate" },
-  { day: "Fri", date: "Sep 26", aqi: 112, risk: "Unhealthy for Sensitive" },
-  { day: "Sat", date: "Sep 27", aqi: 95, risk: "Moderate" },
-  { day: "Sun", date: "Sep 28", aqi: 60, risk: "Good" },
-  { day: "Mon", date: "Sep 29", aqi: 54, risk: "Moderate" },
-  { day: "Tue", date: "Sep 30", aqi: 85, risk: "Moderate" },
-  { day: "Wed", date: "Oct 01", aqi: 48, risk: "Good" },
+  { day: "Kam", date: "25 Sep", aqi: 72 },
+  { day: "Jum", date: "26 Sep", aqi: 112 },
+  { day: "Sab", date: "27 Sep", aqi: 95 },
+  { day: "Min", date: "28 Sep", aqi: 60 },
+  { day: "Sen", date: "29 Sep", aqi: 54 },
+  { day: "Sel", date: "30 Sep", aqi: 85 },
+  { day: "Rab", date: "01 Okt", aqi: 48 },
 ];
 
 export interface HealthTip {
@@ -61,28 +60,28 @@ export interface HealthTip {
 
 export const HEALTH_TIPS: HealthTip[] = [
   {
-    title: "Wear N95 Mask",
-    body: "N95 or KN95 masks filter out fine particles (PM2.5) when AQI is above 100.",
+    title: "Pakai Masker N95",
+    body: "Masker N95 atau KN95 menyaring partikel halus (PM2.5) saat AQI di atas 100.",
     icon: "mask",
   },
   {
-    title: "Keep Air Clean Indoors",
-    body: "Keep windows closed and use air purifiers with HEPA filters indoors.",
+    title: "Jaga Udara di Dalam Ruangan",
+    body: "Tutup jendela dan gunakan pembersih udara dengan filter HEPA.",
     icon: "wind",
   },
   {
-    title: "Stay Hydrated",
-    body: "Drink 8+ glasses of water. Hydration helps your body cope with pollutants.",
+    title: "Cukupi Minum",
+    body: "Minum 8 gelas air atau lebih agar tubuh lebih kuat menghadapi polutan.",
     icon: "droplet",
   },
   {
-    title: "Add Indoor Plants",
-    body: "Indoor plants like spider plants and peace lilies help filter air naturally.",
+    title: "Tambah Tanaman Hias",
+    body: "Tanaman seperti lili paris dan peace lily membantu menyaring udara secara alami.",
     icon: "leaf",
   },
   {
-    title: "Time It Right",
-    body: "Early morning (5–8 AM) typically has the best air quality of the day.",
+    title: "Pilih Waktu yang Tepat",
+    body: "Pagi hari (05.00–08.00) biasanya punya kualitas udara terbaik.",
     icon: "sunrise",
   },
 ];
@@ -101,57 +100,57 @@ export const ALERTS: AlertItem[] = [
   {
     id: "a1",
     kind: "forecast",
-    title: "Poor Air Quality Expected",
-    body: "AQI forecast to reach 112 (Unhealthy for Sensitive Groups) on Friday, Sep 26. Consider limiting outdoor activity.",
-    time: "2 hours ago",
+    title: "Kualitas Udara Diperkirakan Buruk",
+    body: "AQI diperkirakan mencapai 112 (Tidak Sehat bagi Kelompok Sensitif) pada Jumat, 26 Sep. Pertimbangkan untuk membatasi aktivitas di luar.",
+    time: "2 jam lalu",
     aqi: 112,
-    action: "View Forecast",
+    action: "Lihat Prakiraan",
   },
   {
     id: "a2",
     kind: "threshold",
-    title: "AQI Crossed Moderate Threshold",
-    body: "Air quality in Tangerang reached 95 (Moderate) at 2:30 PM. Sensitive individuals should reduce outdoor exposure.",
-    time: "4 hours ago",
+    title: "AQI Melewati Batas Sedang",
+    body: "Kualitas udara di Tangerang mencapai 95 (Sedang) pukul 14.30. Kelompok sensitif sebaiknya mengurangi paparan di luar.",
+    time: "4 jam lalu",
     aqi: 95,
   },
   {
     id: "a3",
     kind: "improved",
-    title: "Air Quality Improved",
-    body: "AQI in West Jakarta dropped to 42 (Good). Good time for outdoor activities!",
-    time: "6 hours ago",
+    title: "Kualitas Udara Membaik",
+    body: "AQI di Jakarta Barat turun ke 42 (Baik). Waktu yang tepat untuk beraktivitas di luar!",
+    time: "6 jam lalu",
     aqi: 42,
   },
   {
     id: "a4",
     kind: "forecast",
-    title: "High Pollution Forecasted — Bekasi",
-    body: "Bekasi AQI predicted to reach 130 (Unhealthy for Sensitive) over the weekend. Plan accordingly.",
-    time: "Yesterday",
+    title: "Polusi Tinggi Diperkirakan — Bekasi",
+    body: "AQI Bekasi diperkirakan mencapai 130 (Tidak Sehat bagi Kelompok Sensitif) akhir pekan ini. Rencanakan aktivitasmu.",
+    time: "Kemarin",
     aqi: 130,
   },
   {
     id: "a5",
     kind: "morning",
-    title: "Morning Air Brief — Today",
-    body: "Good morning! Current AQI in your area is 70 (Moderate). Light outdoor activity is fine with precaution.",
-    time: "Today, 7:00 AM",
+    title: "Ringkasan Udara Pagi Ini",
+    body: "Selamat pagi! AQI di sekitarmu saat ini 70 (Sedang). Aktivitas ringan di luar masih aman dengan kewaspadaan.",
+    time: "Hari ini, 07.00",
     aqi: 70,
   },
 ];
 
 export const HEALTH_CONDITIONS = [
-  { id: "none", label: "No conditions" },
-  { id: "asthma", label: "Asthma" },
-  { id: "heart", label: "Heart Condition" },
-  { id: "elderly", label: "Elderly (65+)" },
-  { id: "children", label: "Children" },
-  { id: "respiratory", label: "Respiratory Issues" },
+  { id: "none", label: "Tidak ada" },
+  { id: "asthma", label: "Asma" },
+  { id: "heart", label: "Penyakit jantung" },
+  { id: "elderly", label: "Lansia (65+)" },
+  { id: "children", label: "Anak-anak" },
+  { id: "respiratory", label: "Gangguan pernapasan" },
 ] as const;
 
 export const THRESHOLD_OPTIONS = [
-  { id: "moderate", label: "Moderate", range: "51–100", aqi: 75 },
-  { id: "sensitive", label: "Unhealthy for Sensitive", range: "101–150", aqi: 125 },
-  { id: "unhealthy", label: "Unhealthy", range: "151+", aqi: 175 },
+  { id: "moderate", label: "Sedang", range: "51–100", aqi: 75 },
+  { id: "sensitive", label: "Tidak Sehat bagi Kelompok Sensitif", range: "101–150", aqi: 125 },
+  { id: "unhealthy", label: "Tidak Sehat", range: "151+", aqi: 175 },
 ] as const;

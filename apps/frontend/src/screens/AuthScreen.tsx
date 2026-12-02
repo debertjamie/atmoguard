@@ -30,7 +30,7 @@ export function AuthScreen({
     const displayName =
       isRegister && name.trim()
         ? name.trim()
-        : email.split("@")[0] || "there";
+        : email.split("@")[0] || "Kamu";
     onAuthenticated(displayName, isRegister);
   }
 
@@ -40,7 +40,7 @@ export function AuthScreen({
         type="button"
         onClick={onBack}
         className="mb-6 inline-flex h-10 w-10 items-center justify-center rounded-full text-slate transition-colors hover:bg-white/8"
-        aria-label="Go back"
+        aria-label="Kembali"
       >
         <ArrowLeftIcon className="h-5 w-5" />
       </button>
@@ -48,12 +48,12 @@ export function AuthScreen({
       <div className="mb-6 flex flex-col items-center text-center">
         <LogoMark size={64} />
         <h1 className="mt-4 font-outfit text-2xl font-black text-foreground">
-          {isRegister ? "Create Account" : "Welcome back"}
+          {isRegister ? "Buat Akun" : "Selamat datang kembali"}
         </h1>
         <p className="mt-1 text-sm text-slate">
           {isRegister
-            ? "Start monitoring the air around you"
-            : "Sign in to continue monitoring your air"}
+            ? "Mulai pantau udara di sekitarmu"
+            : "Masuk untuk lanjut memantau udaramu"}
         </p>
       </div>
 
@@ -70,7 +70,7 @@ export function AuthScreen({
                 : "text-slate hover:text-foreground"
             }`}
           >
-            {m === "register" ? "Create Account" : "Sign In"}
+            {m === "register" ? "Buat Akun" : "Masuk"}
           </button>
         ))}
       </div>
@@ -78,8 +78,8 @@ export function AuthScreen({
       <form onSubmit={handleSubmit} className="space-y-4">
         {isRegister && (
           <Field
-            label="Full Name"
-            placeholder="Your name"
+            label="Nama Lengkap"
+            placeholder="Nama kamu"
             value={name}
             onChange={(e) => setName(e.target.value)}
             autoComplete="name"
@@ -87,46 +87,46 @@ export function AuthScreen({
           />
         )}
         <Field
-          label="Email Address"
+          label="Alamat Email"
           type="email"
-          placeholder="you@example.com"
+          placeholder="kamu@contoh.com"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           autoComplete="email"
           required
         />
         <Field
-          label="Password"
+          label="Kata Sandi"
           type="password"
           placeholder="••••••••"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           autoComplete={isRegister ? "new-password" : "current-password"}
-          hint={isRegister ? "Minimum 8 characters" : undefined}
+          hint={isRegister ? "Minimal 8 karakter" : undefined}
           required
         />
 
         {!isRegister && (
           <div className="text-right">
             <button type="button" className="text-sm font-medium text-primary">
-              Forgot password?
+              Lupa kata sandi?
             </button>
           </div>
         )}
 
         <p className="pt-1 text-center text-sm text-slate">
-          {isRegister ? "Already have an account? " : "Don't have an account? "}
+          {isRegister ? "Sudah punya akun? " : "Belum punya akun? "}
           <button
             type="button"
             onClick={() => setMode(isRegister ? "login" : "register")}
             className="font-semibold text-primary"
           >
-            {isRegister ? "Sign In" : "Create Account"}
+            {isRegister ? "Masuk" : "Buat Akun"}
           </button>
         </p>
 
         <Button type="submit" fullWidth className="mt-2">
-          {isRegister ? "Create Account" : "Sign In"}
+          {isRegister ? "Buat Akun" : "Masuk"}
         </Button>
       </form>
     </div>

@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Card } from "@/components/ui";
+import { AqiBadge, Card } from "@/components/ui";
 import { AlertTriangleIcon } from "@/components/icons";
-import { aqiColor, aqiInfo, aqiSoft } from "@/lib/aqi";
+import { aqiColor, aqiInfo } from "@/lib/aqi";
 import { FORECAST } from "@/lib/data";
 
 export function ForecastPage() {
@@ -16,10 +16,10 @@ export function ForecastPage() {
   return (
     <div className="mx-auto w-full max-w-2xl px-5 pb-10 pt-12 sm:px-6 lg:px-8">
       <h1 className="font-outfit text-2xl font-black text-foreground">
-        📅 7-Day Forecast
+        📅 Prakiraan 7 Hari
       </h1>
       <p className="mt-0.5 text-sm text-slate">
-        Plan ahead with air quality predictions
+        Rencanakan aktivitas dengan prakiraan kualitas udara
       </p>
 
       {/* Warning banner — glass */}
@@ -33,11 +33,11 @@ export function ForecastPage() {
         />
         <div>
           <p className="font-outfit text-sm font-semibold text-foreground">
-            Poor Air Quality Expected
+            Kualitas Udara Diperkirakan Buruk
           </p>
           <p className="mt-0.5 text-sm leading-relaxed text-slate">
-            AQI forecast to reach {worst.aqi} ({worst.risk}) on {worst.day},{" "}
-            {worst.date}. Consider limiting outdoor activity.
+            AQI diperkirakan mencapai {worst.aqi} ({aqiInfo(worst.aqi).label}) pada{" "}
+            {worst.day}, {worst.date}. Pertimbangkan untuk membatasi aktivitas di luar.
           </p>
         </div>
       </div>
@@ -53,12 +53,7 @@ export function ForecastPage() {
               {active.aqi}
             </p>
           </div>
-          <span
-            className="rounded-full px-3 py-1 text-xs font-semibold"
-            style={{color: info.color, backgroundColor: info.soft}}
-          >
-            {info.shortLabel}
-          </span>
+          <AqiBadge aqi={active.aqi} />
         </div>
         <p className="mt-3 text-sm leading-relaxed text-slate">{info.advice}</p>
       </Card>
@@ -66,8 +61,8 @@ export function ForecastPage() {
       {/* Day bars */}
       <div className="mt-6">
         <div className="mb-2 flex items-center justify-between text-xs text-slate">
-          <span>0 Good</span>
-          <span>300 Hazardous</span>
+          <span>0 Baik</span>
+          <span>300 Berbahaya</span>
         </div>
         <div className="space-y-2">
           {FORECAST.map((d) => {
@@ -77,6 +72,8 @@ export function ForecastPage() {
                 key={d.day}
                 type="button"
                 onClick={() => setSelected(d.day)}
+                aria-pressed={isActive}
+                aria-label={`${d.day}, ${d.date}: AQI ${d.aqi}, ${aqiInfo(d.aqi).label}`}
                 className="flex w-full items-center gap-3 rounded-xl p-2 text-left transition-colors"
                 style={{backgroundColor: isActive
                     ? "rgba(255,255,255,0.07)"
@@ -109,13 +106,13 @@ export function ForecastPage() {
       {/* Legend */}
       <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-aqi-good" /> Good
+          <span className="h-2 w-2 rounded-full bg-aqi-good" /> Baik
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-aqi-moderate" /> Moderate
+          <span className="h-2 w-2 rounded-full bg-aqi-moderate" /> Sedang
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-aqi-sensitive" /> Sensitive+
+          <span className="h-2 w-2 rounded-full bg-aqi-sensitive" /> Sensitif ke atas
         </span>
       </div>
     </div>

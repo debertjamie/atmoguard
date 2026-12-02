@@ -1,6 +1,7 @@
 import { aqiInfo } from "@/lib/aqi";
+import { AqiBadge } from "./ui";
 
-/** Circular AQI gauge, arc filled proportional to 0–300 scale. */
+/** Gauge AQI melingkar; busur terisi sebanding skala 0–300. */
 export function AqiGauge({ aqi, size = 200 }: { aqi: number; size?: number }) {
   const info = aqiInfo(aqi);
   const stroke = 14;
@@ -16,6 +17,8 @@ export function AqiGauge({ aqi, size = 200 }: { aqi: number; size?: number }) {
     <div
       className="relative flex items-center justify-center"
       style={{width: size, height: size}}
+      role="img"
+      aria-label={`AQI ${aqi}, ${info.label}`}
     >
       {/* Radial glow behind gauge */}
       <div
@@ -25,7 +28,7 @@ export function AqiGauge({ aqi, size = 200 }: { aqi: number; size?: number }) {
           height: glowSize,
           top: -(glowSize - size) / 2,
           left: -(glowSize - size) / 2,
-          background: `radial-gradient(circle, ${info.color}30 0%, transparent 70%)`,
+          background: `radial-gradient(circle, color-mix(in srgb, ${info.color} 19%, transparent) 0%, transparent 70%)`,
         }}
       />
       <svg width={size} height={size} className="rotate-[-135deg]">
@@ -51,17 +54,12 @@ export function AqiGauge({ aqi, size = 200 }: { aqi: number; size?: number }) {
           style={{transition: "stroke-dasharray 0.6s ease"}}
         />
       </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
+      <div className="absolute inset-0 flex flex-col items-center justify-center" aria-hidden="true">
         <span className="font-outfit text-5xl font-black leading-none text-foreground">
           {aqi}
         </span>
         <span className="mt-1 text-xs font-medium text-slate">US AQI</span>
-        <span
-          className="mt-2 rounded-full px-3 py-0.5 text-xs font-semibold"
-          style={{color: info.color, backgroundColor: info.soft}}
-        >
-          {info.shortLabel}
-        </span>
+        <AqiBadge aqi={aqi} className="mt-2" />
       </div>
     </div>
   );

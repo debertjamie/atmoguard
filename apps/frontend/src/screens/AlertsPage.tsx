@@ -6,7 +6,7 @@ import {
   CheckIcon,
   SunriseIcon,
 } from "@/components/icons";
-import { aqiColor, aqiInfo } from "@/lib/aqi";
+import { AqiBadge } from "@/components/ui";
 import { ALERTS, type AlertItem } from "@/lib/data";
 
 const KIND_META: Record<
@@ -28,9 +28,9 @@ export function AlertsPage({
     <div className="mx-auto w-full max-w-2xl px-5 pb-10 pt-12 sm:px-6 lg:px-8">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="font-outfit text-2xl font-black text-foreground">Alerts</h1>
+          <h1 className="font-outfit text-2xl font-black text-foreground">Peringatan</h1>
           <p className="mt-0.5 text-sm text-slate">
-            Your recent air quality notifications
+            Notifikasi kualitas udara terbaru untukmu
           </p>
         </div>
         <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/8">
@@ -41,7 +41,6 @@ export function AlertsPage({
       <div className="mt-6 space-y-3">
         {ALERTS.map((alert) => {
           const { Icon, tint } = KIND_META[alert.kind];
-          const info = aqiInfo(alert.aqi);
           return (
             <div
               key={alert.id}
@@ -60,13 +59,7 @@ export function AlertsPage({
                     <p className="font-outfit text-sm font-semibold text-foreground">
                       {alert.title}
                     </p>
-                    <span
-                      className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold"
-                      style={{color: aqiColor(alert.aqi),
-                        backgroundColor: info.soft,}}
-                    >
-                      {alert.aqi}
-                    </span>
+                    <AqiBadge aqi={alert.aqi} showValue className="shrink-0" />
                   </div>
                   <p className="mt-1 text-sm leading-relaxed text-slate">
                     {alert.body}

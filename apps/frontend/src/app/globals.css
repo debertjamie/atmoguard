@@ -1,7 +1,9 @@
 @import "tailwindcss";
 
 /* ----- AtmoGuard design tokens — dark theme ----- */
-@theme {
+/* `static`: semua token tetap dikeluarkan sebagai variabel CSS walau tidak dipakai
+   oleh kelas utilitas (dipakai lewat var() di lib/aqi.ts). */
+@theme static {
   --font-outfit: "Outfit", ui-sans-serif, system-ui, sans-serif;
   --font-inter: "Inter", ui-sans-serif, system-ui, sans-serif;
 
@@ -29,6 +31,13 @@
   --color-aqi-sensitive: #ff5c00;
   --color-aqi-unhealthy: #b22222;
   --color-aqi-hazardous: #52215a;
+
+  /* Teks di atas warna AQI (kontras ≥ 4.5:1) */
+  --color-aqi-good-fg: #080e1a;
+  --color-aqi-moderate-fg: #080e1a;
+  --color-aqi-sensitive-fg: #080e1a;
+  --color-aqi-unhealthy-fg: #ffffff;
+  --color-aqi-hazardous-fg: #ffffff;
 
   --radius-xl2: 1rem;
 }
