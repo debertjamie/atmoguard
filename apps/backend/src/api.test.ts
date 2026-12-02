@@ -59,12 +59,13 @@ async function withServer(fn: (baseUrl: string) => Promise<void>) {
   }
 }
 
-test("GET /api/v1/health returns valid HealthResponse", async () => {
+test("GET /api/v1/health returns valid HealthResponse with readiness checks", async () => {
   await withServer(async (baseUrl) => {
     const res = await fetch(`${baseUrl}/api/v1/health`);
     assert.equal(res.status, 200);
     const json = await res.json();
     assert.equal(HealthResponseSchema.safeParse(json).success, true);
+    assert.deepEqual(json.checks, { db: true, cache: true });
   });
 });
 
