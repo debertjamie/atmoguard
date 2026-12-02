@@ -1,0 +1,54 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
+import { Skeleton, StateMessage } from "@/components/ui";
+import { ActiveLocationProvider } from "@/lib/activeLocation";
+import { ApiRequestError, errorMessage } from "@/lib/api";
+import { useSession } from "@/lib/session";
+import { useApi } from "@/lib/useApi";
+import { AppShell } from "@/screens/AppShell";
+
+/** Halaman di grup ini butuh login dan onboarding selesai. */
+export default function AppLayout({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  const { ready, user } = useSession();
+  const profile = useApi("getProfile", user ? {} : null);
+
+  const unauthorized =
+    profile.status === "error" && profile.error instanceof ApiRequestError && profile.error.status === 401;
+
+  useEffect(() => {
+    if ((ready && !user) || unauthorized) router.replace("/masuk");
+    else if (profile.status === "success" && !profile.data.onboarded) router.replace("/onboarding");
+  }, [ready, user, unauthorized, profile.status, profile.data, router]);
+
+  if (profile.status === "error" && !unauthorized) {
+    return (
+      <div className="m-auto w-full max-w-sm p-6">
+        <StateMessage
+          tone="error"
+          title="Gagal memuat profil"
+          description={errorMessage(profile.error)}
+          action={{ label: "Coba lagi", onClick: profile.reload }}
+        />
+      </div>
+    );
+  }
+
+  if (profile.status !== "success" || !profile.data.onboarded) {
+    return (
+      <div className="mx-auto w-full max-w-2xl space-y-4 px-5 pt-12" aria-busy="true">
+        <Skeleton className="h-10 w-40" />
+        <Skeleton className="mx-auto h-52 w-52 rounded-full" />
+        <Skeleton className="h-24" />
+      </div>
+    );
+  }
+
+  return (
+    <ActiveLocationProvider>
+      <AppShell>{children}</AppShell>
+    </ActiveLocationProvider>
+  );
+}

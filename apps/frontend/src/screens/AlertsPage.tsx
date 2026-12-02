@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   AlertTriangleIcon,
   BellIcon,
@@ -19,11 +20,8 @@ const KIND_META: Record<
   morning:   { Icon: SunriseIcon,       tint: "#0EA5E9" },
 };
 
-export function AlertsPage({
-  onViewForecast,
-}: {
-  onViewForecast: () => void;
-}) {
+/** Belum ada endpoint riwayat peringatan di kontrak API; masih memakai data tiruan. */
+export function AlertsPage() {
   return (
     <div className="mx-auto w-full max-w-2xl px-5 pb-10 pt-12 sm:px-6 lg:px-8">
       <div className="flex items-center justify-between">
@@ -67,13 +65,9 @@ export function AlertsPage({
                   <div className="mt-2 flex items-center justify-between">
                     <span className="text-xs text-slate">{alert.time}</span>
                     {alert.action && (
-                      <button
-                        type="button"
-                        onClick={onViewForecast}
-                        className="text-xs font-semibold text-primary"
-                      >
+                      <Link href="/prakiraan" className="text-xs font-semibold text-primary">
                         {alert.action} →
-                      </button>
+                      </Link>
                     )}
                   </div>
                 </div>

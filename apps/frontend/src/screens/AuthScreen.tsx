@@ -10,7 +10,7 @@ type Mode = "login" | "register";
 interface AuthScreenProps {
   initialMode?: Mode;
   onBack: () => void;
-  onAuthenticated: (name: string, isNewUser: boolean) => void;
+  onAuthenticated: (name: string, email: string, isNewUser: boolean) => void;
 }
 
 export function AuthScreen({
@@ -31,7 +31,7 @@ export function AuthScreen({
       isRegister && name.trim()
         ? name.trim()
         : email.split("@")[0] || "Kamu";
-    onAuthenticated(displayName, isRegister);
+    onAuthenticated(displayName, email.trim(), isRegister);
   }
 
   return (
