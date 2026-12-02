@@ -12,6 +12,7 @@ export interface AppOptions {
 
 export function createApp(options: AppOptions = {}) {
   const app = express();
+  app.set("trust proxy", 1);
   const allowedOrigins = (
     process.env.CORS_ORIGIN || "http://localhost:3000"
   )
@@ -26,7 +27,14 @@ export function createApp(options: AppOptions = {}) {
       credentials: true,
     }),
   );
-  app.use(express.json({ limit: "256kb" }));
+  app.use(
+    express.json({
+      limit: "256kb",
+      verify: (req, _res, buf) => {
+        (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
+      },
+    }),
+  );
   app.use(createRateLimiter());
 
   // Legacy health endpoint kept for backwards compatibility

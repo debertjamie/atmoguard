@@ -1,34 +1,31 @@
-# syntax=docker/dockerfile:1
-
-FROM node:22-alpine AS builder
-WORKDIR /app
-
+# Build context: root repo (monorepo npm workspaces).
+# Membutuhkan `output: "standalone"` di apps/frontend/next.config.mjs.
+FROM node:24-alpine AS deps
+WORKDIR /repo
 COPY package.json package-lock.json ./
-COPY packages/shared/package.json ./packages/shared/package.json
-COPY apps/backend/package.json ./apps/backend/package.json
-COPY apps/frontend/package.json ./apps/frontend/package.json
+COPY apps/frontend/package.json apps/frontend/
+COPY apps/backend/package.json apps/backend/
+COPY packages/shared/package.json packages/shared/
+RUN npm ci --workspace=@atmoguard/frontend --workspace=@atmoguard/shared
 
-RUN npm ci
-
+FROM node:24-alpine AS build
+WORKDIR /repo
+ENV NEXT_TELEMETRY_DISABLED=1
+COPY --from=deps /repo/node_modules ./node_modules
+COPY package.json package-lock.json ./
 COPY packages/shared ./packages/shared
 COPY apps/frontend ./apps/frontend
-
 RUN npm run build --workspace=@atmoguard/shared \
  && npm run build --workspace=@atmoguard/frontend
 
-FROM node:22-alpine AS runner
+FROM node:24-alpine AS runner
 WORKDIR /app
-ENV NODE_ENV=production
-ENV PORT=3000
-ENV HOSTNAME="0.0.0.0"
-
-RUN addgroup --system --gid 1001 nodejs \
- && adduser --system --uid 1001 nextjs
-
-COPY --from=builder --chown=nextjs:nodejs /app/apps/frontend/.next/standalone ./
-COPY --from=builder --chown=nextjs:nodejs /app/apps/frontend/.next/static ./apps/frontend/.next/static
-
-USER nextjs
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
+RUN addgroup -S app && adduser -S app -G app
+COPY --from=build --chown=app:app /repo/apps/frontend/.next/standalone ./
+COPY --from=build --chown=app:app /repo/apps/frontend/.next/static ./apps/frontend/.next/static
+# Jika nanti ada folder public/ (ikon PWA, manifest), tambahkan:
+# COPY --from=build --chown=app:app /repo/apps/frontend/public ./apps/frontend/public
+USER app
 EXPOSE 3000
-
 CMD ["node", "apps/frontend/server.js"]

@@ -1,102 +1,151 @@
-name: Continuous Deployment
+name: CD
+
+# Build sekali (tag = commit SHA), deploy ke staging, lalu production dengan approval.
+# Production memakai revisi Azure Container Apps: revisi baru dibuat dengan 0% trafik,
+# diperiksa sehat, baru dialihkan 100%. Jika smoke test gagal, trafik kembali ke revisi lama.
+#
+# Kebutuhan (Settings > Secrets and variables > Actions, per environment):
+#   vars.AZURE_CLIENT_ID, vars.AZURE_TENANT_ID, vars.AZURE_SUBSCRIPTION_ID  (OIDC, bukan secret)
+#   vars.ACR_NAME            contoh: acratmoguard
+#   vars.RESOURCE_GROUP      contoh: rg-atmoguard-stg / rg-atmoguard-prod
+#   vars.ENV_SUFFIX          contoh: stg / prod
+#   vars.PUBLIC_URL          contoh: https://staging.atmoguard.example
+# Container App diberi nama ca-atmoguard-<app>-<ENV_SUFFIX> dengan revision mode "multiple".
+#
+# Workflow ini baru aktif setelah repository variable AZURE_DEPLOY_ENABLED = true
+# (diisi setelah setup Azure selesai). Sebelum itu semua job di-skip, tidak gagal.
 
 on:
   push:
     branches: [main]
+    paths:
+      - 'apps/**'
+      - 'packages/**'
+      - 'package-lock.json'
+      - '.github/workflows/cd.yml'
   workflow_dispatch:
 
 permissions:
-  id-token: write
   contents: read
+  id-token: write
 
 concurrency:
   group: cd-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  RG_STAGING: rg-atmoguard-stg
-  RG_PROD: rg-atmoguard-prod
-
 jobs:
-  build-and-deploy-staging:
-    name: Build & Deploy Staging
+  build:
+    name: Build & push ${{ matrix.app }}
+    if: vars.AZURE_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     environment: staging
-    if: ${{ vars.ACR_LOGIN_SERVER != '' }}
+    strategy:
+      matrix:
+        app: [frontend, backend]
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - name: Azure Login (OIDC)
-        uses: azure/login@v2
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Login to ACR
-        run: az acr login --name "${{ vars.ACR_NAME }}"
+      - name: Log in to ACR
+        run: az acr login --name ${{ vars.ACR_NAME }}
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
-      - name: Build and push backend image
-        uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
-          file: apps/backend/Dockerfile
+          file: apps/${{ matrix.app }}/Dockerfile
           push: true
-          tags: ${{ vars.ACR_LOGIN_SERVER }}/atmoguard-api:${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          provenance: true
+          sbom: true
+          tags: |
+            ${{ vars.ACR_NAME }}.azurecr.io/atmoguard-${{ matrix.app }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
 
-      - name: Build and push frontend image
-        uses: docker/build-push-action@v6
+  deploy-staging:
+    name: Deploy staging
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: ${{ vars.PUBLIC_URL }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
         with:
-          context: .
-          file: apps/frontend/Dockerfile
-          push: true
-          tags: ${{ vars.ACR_LOGIN_SERVER }}/atmoguard-web:${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Update staging Container Apps
+      - name: Run DB migrations (ACA Job inside the VNet)
         run: |
-          az containerapp update \
-            --name ca-atmoguard-api-stg \
-            --resource-group "${{ env.RG_STAGING }}" \
-            --image "${{ vars.ACR_LOGIN_SERVER }}/atmoguard-api:${{ github.sha }}"
-          az containerapp update \
-            --name ca-atmoguard-web-stg \
-            --resource-group "${{ env.RG_STAGING }}" \
-            --image "${{ vars.ACR_LOGIN_SERVER }}/atmoguard-web:${{ github.sha }}"
+          set -euo pipefail
+          JOB="caj-atmoguard-migrate-${{ vars.ENV_SUFFIX }}"
+          if az containerapp job show -n "$JOB" -g "${{ vars.RESOURCE_GROUP }}" >/dev/null 2>&1; then
+            az containerapp job update -n "$JOB" -g "${{ vars.RESOURCE_GROUP }}" \
+              --image "${{ vars.ACR_NAME }}.azurecr.io/atmoguard-backend:${{ github.sha }}"
+            EXEC=$(az containerapp job start -n "$JOB" -g "${{ vars.RESOURCE_GROUP }}" --query name -o tsv)
+            for i in $(seq 1 60); do
+              STATUS=$(az containerapp job execution show -n "$JOB" -g "${{ vars.RESOURCE_GROUP }}" \
+                --job-execution-name "$EXEC" --query properties.status -o tsv)
+              echo "migration: $STATUS"
+              [ "$STATUS" = "Succeeded" ] && exit 0
+              [ "$STATUS" = "Failed" ] && exit 1
+              sleep 10
+            done
+            exit 1
+          else
+            echo "Migration job not provisioned yet, skipping."
+          fi
 
-      - name: Smoke test staging API
-        run: |
-          API_FQDN=$(az containerapp show --name ca-atmoguard-api-stg --resource-group "${{ env.RG_STAGING }}" --query properties.configuration.ingress.fqdn -o tsv)
-          curl -fsSL "https://${API_FQDN}/api/v1/health"
+      - name: Deploy apps (blue/green)
+        run: bash .github/scripts/aca-bluegreen.sh
+        env:
+          RG: ${{ vars.RESOURCE_GROUP }}
+          ENV_SUFFIX: ${{ vars.ENV_SUFFIX }}
+          ACR: ${{ vars.ACR_NAME }}
+          TAG: ${{ github.sha }}
+          PUBLIC_URL: ${{ vars.PUBLIC_URL }}
 
   deploy-production:
-    name: Deploy Production
-    needs: build-and-deploy-staging
+    name: Deploy production
+    needs: deploy-staging
     runs-on: ubuntu-latest
-    environment: production
-    if: ${{ vars.ACR_LOGIN_SERVER != '' }}
+    # Environment "production" wajib reviewer + hanya branch main (atur di Settings > Environments).
+    environment:
+      name: production
+      url: ${{ vars.PUBLIC_URL }}
     steps:
-      - name: Azure Login (OIDC)
-        uses: azure/login@v2
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - uses: actions/checkout@v5
 
-      - name: Update production Container Apps
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # Image yang sama persis dengan staging di-import ke ACR production (jika ACR terpisah).
+      - name: Promote image
+        if: vars.STAGING_ACR_NAME != '' && vars.STAGING_ACR_NAME != vars.ACR_NAME
         run: |
-          az containerapp update \
-            --name ca-atmoguard-api-prod \
-            --resource-group "${{ env.RG_PROD }}" \
-            --image "${{ vars.ACR_LOGIN_SERVER }}/atmoguard-api:${{ github.sha }}"
-          az containerapp update \
-            --name ca-atmoguard-web-prod \
-            --resource-group "${{ env.RG_PROD }}" \
-            --image "${{ vars.ACR_LOGIN_SERVER }}/atmoguard-web:${{ github.sha }}"
+          for app in frontend backend; do
+            az acr import --name "${{ vars.ACR_NAME }}" \
+              --source "${{ vars.STAGING_ACR_NAME }}.azurecr.io/atmoguard-$app:${{ github.sha }}" \
+              --image "atmoguard-$app:${{ github.sha }}" --force
+          done
+
+      - name: Deploy apps (blue/green)
+        run: bash .github/scripts/aca-bluegreen.sh
+        env:
+          RG: ${{ vars.RESOURCE_GROUP }}
+          ENV_SUFFIX: ${{ vars.ENV_SUFFIX }}
+          ACR: ${{ vars.ACR_NAME }}
+          TAG: ${{ github.sha }}
+          PUBLIC_URL: ${{ vars.PUBLIC_URL }}

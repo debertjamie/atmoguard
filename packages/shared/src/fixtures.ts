@@ -123,8 +123,10 @@ export const fixtureHaze: HazeResponse = {
   events: [
     {
       id: 1,
-      hotspotLatitude: -2.65,
-      hotspotLongitude: 114.25,
+      hotspot: {
+        lat: -2.65,
+        lon: 114.25,
+      },
       distanceKm: 61.4,
       etaAt: "2026-12-01T12:00:00Z",
       expectedPm25: 68.5,

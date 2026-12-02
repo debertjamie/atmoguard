@@ -1,38 +1,27 @@
-# syntax=docker/dockerfile:1
-
-FROM node:22-alpine AS builder
-WORKDIR /app
-
+# Build context: root repo (monorepo npm workspaces).
+FROM node:24-alpine AS build
+WORKDIR /repo
 COPY package.json package-lock.json ./
-COPY packages/shared/package.json ./packages/shared/package.json
-COPY apps/backend/package.json ./apps/backend/package.json
-COPY apps/frontend/package.json ./apps/frontend/package.json
-
-RUN npm ci
-
+COPY apps/backend/package.json apps/backend/
+COPY apps/frontend/package.json apps/frontend/
+COPY packages/shared/package.json packages/shared/
+RUN npm ci --workspace=@atmoguard/backend --workspace=@atmoguard/shared
 COPY packages/shared ./packages/shared
 COPY apps/backend ./apps/backend
-
 RUN npm run build --workspace=@atmoguard/shared \
- && npm run build --workspace=@atmoguard/backend
+ && npm run build --workspace=@atmoguard/backend \
+ && npm ci --workspace=@atmoguard/backend --workspace=@atmoguard/shared --omit=dev
 
-FROM node:22-alpine AS runner
+FROM node:24-alpine AS runner
 WORKDIR /app
-ENV NODE_ENV=production
-
-COPY --from=builder /app/package.json /app/package-lock.json ./
-COPY --from=builder /app/packages/shared/package.json ./packages/shared/package.json
-COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
-COPY --from=builder /app/apps/backend/package.json ./apps/backend/package.json
-COPY --from=builder /app/apps/backend/dist ./apps/backend/dist
-
-RUN npm ci --omit=dev --workspace=@atmoguard/shared --workspace=@atmoguard/backend \
- && npm cache clean --force
-
-USER node
+ENV NODE_ENV=production PORT=5000
+RUN addgroup -S app && adduser -S app -G app
+COPY --from=build --chown=app:app /repo/node_modules ./node_modules
+COPY --from=build --chown=app:app /repo/apps/backend/package.json ./apps/backend/package.json
+COPY --from=build --chown=app:app /repo/apps/backend/dist ./apps/backend/dist
+COPY --from=build --chown=app:app /repo/packages/shared/package.json ./packages/shared/package.json
+COPY --from=build --chown=app:app /repo/packages/shared/dist ./packages/shared/dist
+USER app
 EXPOSE 5000
-
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 5000) + '/api/v1/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
-
+HEALTHCHECK --interval=30s --timeout=5s CMD wget -qO- http://127.0.0.1:5000/api/health || exit 1
 CMD ["node", "apps/backend/dist/index.js"]

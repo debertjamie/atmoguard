@@ -26,10 +26,15 @@ async function withServer(fn: (baseUrl: string) => Promise<void>) {
   resetMeStoreForTest();
   resetCheckinStoreForTest();
   const app = createApp({
-    verifyToken: async (token) =>
-      token === "valid-token"
-        ? { id: "user-123", email: "aufa@example.com" }
-        : null,
+    verifyToken: async (token) => {
+      if (token === "valid-token") {
+        return { id: "user-123", email: "aufa@example.com", role: "user" };
+      }
+      if (token === "school-admin-token") {
+        return { id: "admin-1", email: "kepsek@example.com", role: "school_admin" };
+      }
+      return null;
+    },
   });
   const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
     const s = app.listen(0, "127.0.0.1", () => resolve(s));
@@ -277,7 +282,25 @@ test("Protected /me/push-subscriptions, /me/report, and /webhooks/clerk work as 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ type: "user.created", data: { id: "user_1" } }),
     });
-    assert.equal(webhookRes.status, 200);
+    assert.equal(webhookRes.status, 401);
+
+    const forbiddenBroadcast = await fetch(
+      `${baseUrl}/api/v1/schools/1/broadcast`,
+      {
+        method: "POST",
+        headers: { Authorization: "Bearer valid-token" },
+      },
+    );
+    assert.equal(forbiddenBroadcast.status, 403);
+
+    const allowedBroadcast = await fetch(
+      `${baseUrl}/api/v1/schools/1/broadcast`,
+      {
+        method: "POST",
+        headers: { Authorization: "Bearer school-admin-token" },
+      },
+    );
+    assert.equal(allowedBroadcast.status, 202);
   });
 });
 

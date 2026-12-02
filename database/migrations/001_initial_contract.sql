@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS locations (
   location_id BIGSERIAL PRIMARY KEY,
   nama_kota TEXT NOT NULL,
   provinsi TEXT NOT NULL,
-  slug TEXT UNIQUE,
+  slug TEXT,
   latitude DOUBLE PRECISION NOT NULL,
   longitude DOUBLE PRECISION NOT NULL,
   geom GEOGRAPHY(POINT, 4326),
@@ -22,9 +22,14 @@ ALTER TABLE locations
   ADD COLUMN IF NOT EXISTS geom GEOGRAPHY(POINT, 4326),
   ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_locations_slug
-  ON locations (slug)
-  WHERE slug IS NOT NULL;
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'locations_slug_key'
+  ) THEN
+    ALTER TABLE locations ADD CONSTRAINT locations_slug_key UNIQUE (slug);
+  END IF;
+END $$;
 
 CREATE INDEX IF NOT EXISTS idx_locations_nama_kota_trgm
   ON locations USING GIN (nama_kota gin_trgm_ops);
@@ -59,11 +64,12 @@ ALTER TABLE air_quality_data
 CREATE INDEX IF NOT EXISTS idx_air_quality_location_ts
   ON air_quality_data (location_id, "timestamp" DESC);
 
--- 3. Users (authenticated via Clerk; clerk_user_id is the external identity)
+-- 3. Users (authenticated via Clerk; clerk_user_id is the primary external identity)
 CREATE TABLE IF NOT EXISTS users (
   user_id BIGSERIAL PRIMARY KEY,
-  clerk_user_id TEXT UNIQUE,
-  display_name TEXT,
+  clerk_user_id TEXT NOT NULL,
+  nama TEXT NOT NULL DEFAULT 'AtmoGuard User',
+  email TEXT NOT NULL DEFAULT '',
   conditions TEXT[] NOT NULL DEFAULT ARRAY['none']::TEXT[],
   alert_threshold TEXT NOT NULL DEFAULT 'sensitive',
   notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE,
@@ -72,14 +78,27 @@ CREATE TABLE IF NOT EXISTS users (
 
 ALTER TABLE users
   ADD COLUMN IF NOT EXISTS clerk_user_id TEXT,
-  ADD COLUMN IF NOT EXISTS display_name TEXT,
+  ADD COLUMN IF NOT EXISTS nama TEXT NOT NULL DEFAULT 'AtmoGuard User',
+  ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS conditions TEXT[] NOT NULL DEFAULT ARRAY['none']::TEXT[],
   ADD COLUMN IF NOT EXISTS alert_threshold TEXT NOT NULL DEFAULT 'sensitive',
   ADD COLUMN IF NOT EXISTS notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE;
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_users_clerk_user_id
-  ON users (clerk_user_id)
-  WHERE clerk_user_id IS NOT NULL;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_name = 'users' AND column_name = 'password_hash'
+  ) THEN
+    ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'users_clerk_user_id_key'
+  ) THEN
+    ALTER TABLE users ADD CONSTRAINT users_clerk_user_id_key UNIQUE (clerk_user_id);
+  END IF;
+END $$;
 
 -- 4. Favorite Locations
 CREATE TABLE IF NOT EXISTS favorite_locations (

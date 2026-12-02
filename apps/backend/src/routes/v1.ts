@@ -1,5 +1,5 @@
+import { verifyWebhook } from "@clerk/backend/webhooks";
 import { Router } from "express";
-import { z } from "zod";
 import {
   AddFavoriteBodySchema,
   AqiHistoryQuerySchema,
@@ -20,11 +20,16 @@ import {
   type LocationSearchResponse,
   PlanQuerySchema,
   type PlanResponse,
+  type PushSubscriptionBody,
+  PushSubscriptionBodySchema,
+  type PushSubscriptionResponse,
+  type RealtimeNegotiateResponse,
   RecommendationQuerySchema,
   type RecommendationResponse,
   type SchoolStatusResponse,
   type UpdateProfileBody,
   UpdateProfileBodySchema,
+  type WeeklyReportResponse,
 } from "@atmoguard/shared";
 import {
   findLocationByIdRepo,
@@ -37,6 +42,7 @@ import { ensureUserByClerkId } from "../db/userRepo";
 import {
   type AuthenticatedRequest,
   createAuthMiddleware,
+  requireRole,
   type TokenVerifier,
 } from "../middleware/auth";
 import { edgeCache } from "../middleware/edgeCache";
@@ -60,18 +66,7 @@ import {
   updateProfile,
 } from "../services/meService";
 
-const PushSubscriptionBodySchema = z.object({
-  endpoint: z.url(),
-  keys: z.object({
-    p256dh: z.string().min(1),
-    auth: z.string().min(1),
-  }),
-});
-
-const pushSubscriptionsByUser = new Map<
-  string,
-  Array<z.infer<typeof PushSubscriptionBodySchema>>
->();
+const pushSubscriptionsByUser = new Map<string, PushSubscriptionBody[]>();
 
 export function createV1Router(verifyToken?: TokenVerifier) {
   const router = Router();
@@ -343,16 +338,18 @@ export function createV1Router(verifyToken?: TokenVerifier) {
 
   router.get("/realtime/negotiate", (_req, res) => {
     const configured = Boolean(process.env.WEBPUBSUB_CONNECTION_STRING);
-    return res.json({
+    const body: RealtimeNegotiateResponse = {
       mode: configured ? "webpubsub" : "polling-fallback",
       pollIntervalSeconds: 300,
-    });
+    };
+    return res.json(body);
   });
 
   router.post(
     "/schools/:id/broadcast",
     authRateLimiter,
     requireAuth,
+    requireRole("school_admin", "admin"),
     validateParams(IdParamSchema),
     (_req, res) => {
       const { id } = res.locals.params as { id: number };
@@ -365,7 +362,18 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     },
   );
 
-  router.post("/webhooks/whatsapp", (req, res) => {
+  router.post("/webhooks/whatsapp", authRateLimiter, (req, res) => {
+    const expectedSecret = process.env.ACS_WEBHOOK_SECRET;
+    const providedSecret = req.headers["x-acs-webhook-secret"];
+    if (!expectedSecret || providedSecret !== expectedSecret) {
+      return sendError(
+        res,
+        401,
+        "UNAUTHORIZED",
+        "Invalid or missing ACS webhook signature",
+      );
+    }
+
     return res.status(200).json({
       received: true,
       eventCount: Array.isArray(req.body) ? req.body.length : 1,
@@ -380,13 +388,15 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     requireAuth,
     validateBody(PushSubscriptionBodySchema),
     (req: AuthenticatedRequest, res) => {
-      const sub = res.locals.body as z.infer<
-        typeof PushSubscriptionBodySchema
-      >;
+      const sub = res.locals.body as PushSubscriptionBody;
       const existing = pushSubscriptionsByUser.get(req.user!.id) ?? [];
       const deduped = existing.filter((item) => item.endpoint !== sub.endpoint);
       pushSubscriptionsByUser.set(req.user!.id, [...deduped, sub]);
-      return res.status(201).json({ saved: true, endpoint: sub.endpoint });
+      const body: PushSubscriptionResponse = {
+        saved: true,
+        endpoint: sub.endpoint,
+      };
+      return res.status(201).json(body);
     },
   );
 
@@ -398,7 +408,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       const week =
         typeof req.query.week === "string" ? req.query.week : "current";
       const threshold = getPersonalThreshold(req.user!.id);
-      return res.json({
+      const body: WeeklyReportResponse = {
         week,
         generatedAt: new Date().toISOString(),
         averageAqi: 72,
@@ -406,20 +416,57 @@ export function createV1Router(verifyToken?: TokenVerifier) {
         checkinCount: threshold.nSamples,
         disclaimer:
           "Laporan ini bersifat informatif dan bukan alat diagnosis medis. Konsultasikan ke tenaga kesehatan bila mengalami gejala berat.",
-      });
+      };
+      return res.json(body);
     },
   );
 
-  router.post("/webhooks/clerk", async (req, res) => {
-    const event = req.body as {
-      type?: string;
-      data?: { id?: string; email_addresses?: Array<{ email_address?: string }>; first_name?: string };
-    };
-    if (event?.type === "user.created" && event.data?.id) {
-      const email = event.data.email_addresses?.[0]?.email_address;
-      await ensureUserByClerkId(event.data.id, email, event.data.first_name);
+  router.post("/webhooks/clerk", authRateLimiter, async (req, res) => {
+    const signingSecret = process.env.CLERK_WEBHOOK_SIGNING_SECRET;
+    if (!signingSecret) {
+      return sendError(
+        res,
+        401,
+        "UNAUTHORIZED",
+        "Clerk webhook signing secret is not configured",
+      );
     }
-    return res.status(200).json({ received: true });
+
+    try {
+      const rawBody =
+        (req as typeof req & { rawBody?: Buffer }).rawBody ??
+        Buffer.from(JSON.stringify(req.body ?? {}));
+      const headers = new Headers();
+      for (const [key, val] of Object.entries(req.headers)) {
+        if (typeof val === "string") headers.set(key, val);
+      }
+      const webRequest = new Request(
+        `https://${req.headers.host || "localhost"}${req.originalUrl}`,
+        {
+          method: "POST",
+          headers,
+          body: new Uint8Array(rawBody),
+        },
+      );
+
+      const event = await verifyWebhook(webRequest, { signingSecret });
+      if (event.type === "user.created" && event.data?.id) {
+        const email = event.data.email_addresses?.[0]?.email_address;
+        await ensureUserByClerkId(
+          event.data.id,
+          email,
+          event.data.first_name ?? undefined,
+        );
+      }
+      return res.status(200).json({ received: true });
+    } catch {
+      return sendError(
+        res,
+        401,
+        "UNAUTHORIZED",
+        "Invalid Clerk webhook signature",
+      );
+    }
   });
 
   return router;

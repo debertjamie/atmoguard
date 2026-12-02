@@ -34,16 +34,21 @@ export function haversineKm(
   return Number((2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(2));
 }
 
+function sanitizePostgrestFilterValue(raw: string): string {
+  return raw.replace(/[,().*%_\\]/g, " ").trim();
+}
+
 export async function searchLocationsRepo(
   q: string,
   limit: number,
 ): Promise<Location[]> {
-  if (isSupabaseConfigured()) {
+  const safeQuery = sanitizePostgrestFilterValue(q);
+  if (isSupabaseConfigured() && safeQuery.length > 0) {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from("locations")
       .select("location_id, nama_kota, provinsi, latitude, longitude")
-      .or(`nama_kota.ilike.%${q}%,provinsi.ilike.%${q}%`)
+      .or(`nama_kota.ilike.%${safeQuery}%,provinsi.ilike.%${safeQuery}%`)
       .limit(limit);
 
     if (!error && data && data.length > 0) {

@@ -6,6 +6,7 @@ export interface AuthUser {
   /** Clerk user ID (`sub` claim) */
   id: string;
   email?: string;
+  role?: string;
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -17,6 +18,10 @@ export type TokenVerifier = (token: string) => Promise<AuthUser | null>;
 const defaultVerifyToken: TokenVerifier = async (token: string) => {
   const secretKey = process.env.CLERK_SECRET_KEY;
   const jwtKey = process.env.CLERK_JWT_KEY;
+  const authorizedParties = (process.env.FRONTEND_URL || process.env.CORS_ORIGIN || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
 
   if (!secretKey && !jwtKey) {
     return null;
@@ -26,12 +31,19 @@ const defaultVerifyToken: TokenVerifier = async (token: string) => {
     const payload = await verifyClerkToken(token, {
       ...(secretKey ? { secretKey } : {}),
       ...(jwtKey ? { jwtKey } : {}),
+      ...(authorizedParties.length > 0 ? { authorizedParties } : {}),
     });
 
     if (!payload.sub) return null;
+    const role =
+      typeof (payload as Record<string, unknown>).role === "string"
+        ? ((payload as Record<string, unknown>).role as string)
+        : undefined;
+
     return {
       id: payload.sub,
       ...(typeof payload.email === "string" ? { email: payload.email } : {}),
+      ...(role ? { role } : {}),
     };
   } catch {
     return null;
@@ -68,6 +80,21 @@ export function createAuthMiddleware(
     }
 
     req.user = user;
+    return next();
+  };
+}
+
+export function requireRole(...allowedRoles: string[]) {
+  return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const role = req.user?.role;
+    if (!role || !allowedRoles.includes(role)) {
+      return sendError(
+        res,
+        403,
+        "FORBIDDEN",
+        "Anda tidak memiliki akses untuk tindakan ini",
+      );
+    }
     return next();
   };
 }

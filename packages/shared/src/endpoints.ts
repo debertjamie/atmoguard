@@ -103,6 +103,60 @@ export const endpoints = {
     params: IdParam("locationId"),
     response: null, // 204 No Content
   },
+  haze: {
+    method: "GET",
+    path: "/api/v1/haze",
+    auth: "none",
+    query: s.CurrentAqiQuerySchema,
+    response: s.HazeResponseSchema,
+  },
+  plan: {
+    method: "GET",
+    path: "/api/v1/plan/:locationId",
+    auth: "optional",
+    params: IdParam("locationId"),
+    query: s.PlanQuerySchema,
+    response: s.PlanResponseSchema,
+  },
+  createCheckin: {
+    method: "POST",
+    path: "/api/v1/me/checkins",
+    auth: "required",
+    body: s.CreateCheckinSchema,
+    response: s.CheckinRecordSchema,
+  },
+  personalThreshold: {
+    method: "GET",
+    path: "/api/v1/me/threshold",
+    auth: "required",
+    response: s.PersonalThresholdResponseSchema,
+  },
+  schoolStatus: {
+    method: "GET",
+    path: "/api/v1/schools/:id/status",
+    auth: "none",
+    params: IdParam("id"),
+    response: s.SchoolStatusResponseSchema,
+  },
+  pushSubscriptions: {
+    method: "POST",
+    path: "/api/v1/me/push-subscriptions",
+    auth: "required",
+    body: s.PushSubscriptionBodySchema,
+    response: s.PushSubscriptionResponseSchema,
+  },
+  weeklyReport: {
+    method: "GET",
+    path: "/api/v1/me/report",
+    auth: "required",
+    response: s.WeeklyReportResponseSchema,
+  },
+  realtimeNegotiate: {
+    method: "GET",
+    path: "/api/v1/realtime/negotiate",
+    auth: "optional",
+    response: s.RealtimeNegotiateResponseSchema,
+  },
 } as const satisfies Record<string, EndpointDef>;
 
 export type EndpointName = keyof typeof endpoints;

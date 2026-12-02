@@ -304,8 +304,10 @@ export const HazeConfidenceSchema = z.enum(["low", "medium", "high"]);
 
 export const HazeEventSchema = z.object({
   id: z.number().int().positive(),
-  hotspotLatitude: z.number(),
-  hotspotLongitude: z.number(),
+  hotspot: z.object({
+    lat: z.number(),
+    lon: z.number(),
+  }),
   distanceKm: z.number().nonnegative(),
   etaAt: IsoDateTime,
   expectedPm25: z.number().nonnegative(),
@@ -399,3 +401,42 @@ export const SchoolStatusResponseSchema = z.object({
   aqi: z.number().int().nonnegative(),
 });
 export type SchoolStatusResponse = z.infer<typeof SchoolStatusResponseSchema>;
+
+export const PushSubscriptionBodySchema = z.object({
+  endpoint: z.url(),
+  keys: z.object({
+    p256dh: z.string().min(1),
+    auth: z.string().min(1),
+  }),
+});
+export type PushSubscriptionBody = z.infer<typeof PushSubscriptionBodySchema>;
+
+export const PushSubscriptionResponseSchema = z.object({
+  saved: z.boolean(),
+  endpoint: z.url(),
+});
+export type PushSubscriptionResponse = z.infer<
+  typeof PushSubscriptionResponseSchema
+>;
+
+export const WeeklyReportResponseSchema = z.object({
+  week: z.string(),
+  generatedAt: IsoDateTime,
+  averageAqi: z.number().nonnegative(),
+  worstDay: z.object({
+    date: z.iso.date(),
+    aqi: z.number().int().nonnegative(),
+    category: AqiCategorySchema,
+  }),
+  checkinCount: z.number().int().nonnegative(),
+  disclaimer: z.string(),
+});
+export type WeeklyReportResponse = z.infer<typeof WeeklyReportResponseSchema>;
+
+export const RealtimeNegotiateResponseSchema = z.object({
+  mode: z.enum(["webpubsub", "polling-fallback"]),
+  pollIntervalSeconds: z.number().int().positive(),
+});
+export type RealtimeNegotiateResponse = z.infer<
+  typeof RealtimeNegotiateResponseSchema
+>;
