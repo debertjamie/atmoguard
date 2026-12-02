@@ -23,7 +23,7 @@ export function getPgPool(): Pool {
     ...(requiresSsl ? { ssl: { rejectUnauthorized: false } } : {}),
     max: 10,
     idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 5_000,
+    connectionTimeoutMillis: 10_000,
   });
 
   return cachedPool;

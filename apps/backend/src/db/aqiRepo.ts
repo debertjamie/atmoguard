@@ -370,6 +370,14 @@ export async function getAqiHistoryRepo(
 }
 
 export async function checkDbReady(): Promise<boolean> {
+  if (isPgConfigured()) {
+    try {
+      await getPgPool().query("SELECT 1");
+      return true;
+    } catch {
+      return false;
+    }
+  }
   if (!isSupabaseConfigured()) return true;
   try {
     const { error } = await getSupabaseClient()
