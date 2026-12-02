@@ -108,3 +108,26 @@ export function ispuInfo(ispu: number): IspuInfo {
   const category = categoryForIspu(ispu);
   return { category, ...ISPU_SCALE[category] };
 }
+
+// PermenLHK No. P.14/MENLHK/SETJEN/KUM.1/7/2020 (PM2.5 24-hour breakpoints)
+const PM25_ISPU_BREAKPOINTS = [
+  { cLow: 0, cHigh: 15.5, iLow: 0, iHigh: 50 },
+  { cLow: 15.6, cHigh: 55.4, iLow: 51, iHigh: 100 },
+  { cLow: 55.5, cHigh: 150.4, iLow: 101, iHigh: 200 },
+  { cLow: 150.5, cHigh: 250.4, iLow: 201, iHigh: 300 },
+  { cLow: 250.5, cHigh: 500.0, iLow: 301, iHigh: 500 },
+];
+
+export function calculateIspuFromPm25(pm25: number): number {
+  const conc = Math.floor(pm25 * 10) / 10;
+  if (conc <= 0) return 0;
+  for (const bp of PM25_ISPU_BREAKPOINTS) {
+    if (conc <= bp.cHigh) {
+      const ratio = (conc - bp.cLow) / (bp.cHigh - bp.cLow);
+      return Math.round(ratio * (bp.iHigh - bp.iLow) + bp.iLow);
+    }
+  }
+  const last = PM25_ISPU_BREAKPOINTS[PM25_ISPU_BREAKPOINTS.length - 1]!;
+  const ratio = (conc - last.cLow) / (last.cHigh - last.cLow);
+  return Math.round(ratio * (last.iHigh - last.iLow) + last.iLow);
+}

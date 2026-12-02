@@ -1,0 +1,216 @@
+import {
+  type AqiReading,
+  calculateIspuFromPm25,
+  categoryForAqi,
+  categoryForIspu,
+  fixtures,
+  type Location,
+} from "@atmoguard/shared";
+import { getSupabaseClient, isSupabaseConfigured } from "../config/supabase";
+
+const FALLBACK_LOCATIONS: Location[] = fixtures.fixtureLocations;
+
+function slugify(name: string): string {
+  return name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+export function haversineKm(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number,
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return Number((2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(2));
+}
+
+function sanitizePostgrestFilterValue(raw: string): string {
+  return raw.replace(/[,().*%_\\]/g, " ").trim();
+}
+
+export async function searchLocationsRepo(
+  q: string,
+  limit: number,
+): Promise<Location[]> {
+  const safeQuery = sanitizePostgrestFilterValue(q);
+  if (isSupabaseConfigured() && safeQuery.length > 0) {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from("locations")
+      .select("location_id, nama_kota, provinsi, latitude, longitude")
+      .or(`nama_kota.ilike.%${safeQuery}%,provinsi.ilike.%${safeQuery}%`)
+      .limit(limit);
+
+    if (!error && data && data.length > 0) {
+      return data.map((row) => ({
+        id: row.location_id,
+        name: row.nama_kota,
+        slug: slugify(row.nama_kota),
+        province: row.provinsi,
+        lat: row.latitude,
+        lon: row.longitude,
+      }));
+    }
+  }
+
+  const needle = q.toLowerCase();
+  return FALLBACK_LOCATIONS.filter(
+    (loc) =>
+      loc.name.toLowerCase().includes(needle) ||
+      loc.province.toLowerCase().includes(needle),
+  ).slice(0, limit);
+}
+
+export async function findLocationByIdRepo(
+  locationId: number,
+): Promise<Location | null> {
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from("locations")
+      .select("location_id, nama_kota, provinsi, latitude, longitude")
+      .eq("location_id", locationId)
+      .maybeSingle();
+
+    if (!error && data) {
+      return {
+        id: data.location_id,
+        name: data.nama_kota,
+        slug: slugify(data.nama_kota),
+        province: data.provinsi,
+        lat: data.latitude,
+        lon: data.longitude,
+      };
+    }
+  }
+
+  return FALLBACK_LOCATIONS.find((loc) => loc.id === locationId) ?? null;
+}
+
+export async function findNearestLocationRepo(
+  lat: number,
+  lon: number,
+): Promise<{ location: Location; distanceKm: number }> {
+  let candidates = FALLBACK_LOCATIONS;
+
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from("locations")
+      .select("location_id, nama_kota, provinsi, latitude, longitude")
+      .limit(100);
+
+    if (!error && data && data.length > 0) {
+      candidates = data.map((row) => ({
+        id: row.location_id,
+        name: row.nama_kota,
+        slug: slugify(row.nama_kota),
+        province: row.provinsi,
+        lat: row.latitude,
+        lon: row.longitude,
+      }));
+    }
+  }
+
+  let nearest = candidates[0]!;
+  let minDistance = haversineKm(lat, lon, nearest.lat, nearest.lon);
+
+  for (const loc of candidates.slice(1)) {
+    const dist = haversineKm(lat, lon, loc.lat, loc.lon);
+    if (dist < minDistance) {
+      nearest = loc;
+      minDistance = dist;
+    }
+  }
+
+  return { location: nearest, distanceKm: minDistance };
+}
+
+export async function getLatestReadingRepo(
+  locationId: number,
+): Promise<AqiReading> {
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from("air_quality_data")
+      .select("location_id, aqi_value, pm25, pm10, o3, timestamp")
+      .eq("location_id", locationId)
+      .order("timestamp", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (!error && data) {
+      const aqi = data.aqi_value;
+      const pm25 = data.pm25;
+      const ispu = pm25 !== null ? calculateIspuFromPm25(pm25) : null;
+      const ageMs = Date.now() - new Date(data.timestamp).getTime();
+
+      return {
+        locationId,
+        observedAt: new Date(data.timestamp).toISOString(),
+        aqi,
+        category: categoryForAqi(aqi),
+        ispu,
+        ispuCategory: ispu !== null ? categoryForIspu(ispu) : null,
+        dominantPollutant: "pm25",
+        pollutants: {
+          pm25: data.pm25,
+          pm10: data.pm10,
+          o3: data.o3,
+          no2: null,
+          so2: null,
+          co: null,
+        },
+        source: "open-meteo",
+        stale: ageMs > 3 * 60 * 60 * 1000,
+      };
+    }
+  }
+
+  return {
+    ...fixtures.fixtureCurrentAqi.reading,
+    locationId,
+  };
+}
+
+export async function getAqiHistoryRepo(
+  locationId: number,
+  hours: number,
+): Promise<Array<{ at: string; aqi: number; pm25: number | null }>> {
+  if (isSupabaseConfigured()) {
+    const sinceIso = new Date(Date.now() - hours * 3600 * 1000).toISOString();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from("air_quality_data")
+      .select("aqi_value, pm25, timestamp")
+      .eq("location_id", locationId)
+      .gte("timestamp", sinceIso)
+      .order("timestamp", { ascending: true });
+
+    if (!error && data && data.length > 0) {
+      return data.map((row) => ({
+        at: new Date(row.timestamp).toISOString(),
+        aqi: row.aqi_value,
+        pm25: row.pm25,
+      }));
+    }
+  }
+
+  return [
+    {
+      at: fixtures.fixtureCurrentAqi.reading.observedAt,
+      aqi: fixtures.fixtureCurrentAqi.reading.aqi,
+      pm25: fixtures.fixtureCurrentAqi.reading.pollutants.pm25,
+    },
+  ].slice(-hours);
+}

@@ -286,3 +286,157 @@ export const HealthResponseSchema = z.object({
   timestamp: IsoDateTime,
   checks: z.object({ db: z.boolean(), cache: z.boolean() }).optional(),
 });
+export type HealthResponse = z.infer<typeof HealthResponseSchema>;
+
+// --- Route Param Helpers ---
+
+export const LocationIdParamSchema = z.object({
+  locationId: z.coerce.number().int().positive(),
+});
+
+export const IdParamSchema = z.object({
+  id: z.coerce.number().int().positive(),
+});
+
+// --- Sprint 3: Haze ETA (FR7), Plan (FR9), Check-in & Threshold (FR8), School (FR10) ---
+
+export const HazeConfidenceSchema = z.enum(["low", "medium", "high"]);
+
+export const HazeEventSchema = z.object({
+  id: z.number().int().positive(),
+  hotspot: z.object({
+    lat: z.number(),
+    lon: z.number(),
+  }),
+  distanceKm: z.number().nonnegative(),
+  etaAt: IsoDateTime,
+  expectedPm25: z.number().nonnegative(),
+  confidence: HazeConfidenceSchema,
+  summary: z.string(),
+});
+export type HazeEvent = z.infer<typeof HazeEventSchema>;
+
+export const HazeResponseSchema = z.object({
+  lat: z.number(),
+  lon: z.number(),
+  events: z.array(HazeEventSchema),
+});
+export type HazeResponse = z.infer<typeof HazeResponseSchema>;
+
+export const ActivityWindowStatusSchema = z.enum([
+  "safe",
+  "caution",
+  "avoid",
+]);
+
+export const ActivityWindowSchema = z.object({
+  activity: z.string(),
+  startAt: IsoDateTime,
+  endAt: IsoDateTime,
+  status: ActivityWindowStatusSchema,
+  advice: z.string(),
+});
+export type ActivityWindow = z.infer<typeof ActivityWindowSchema>;
+
+export const PlanQuerySchema = z.object({
+  activities: z.string().optional(),
+});
+
+export const PlanResponseSchema = z.object({
+  locationId: z.number().int().positive(),
+  date: z.iso.date(),
+  windows: z.array(ActivityWindowSchema),
+});
+export type PlanResponse = z.infer<typeof PlanResponseSchema>;
+
+export const SymptomTypeSchema = z.enum([
+  "sesak",
+  "batuk",
+  "mata_perih",
+  "tenggorokan_gatal",
+  "tidak_ada",
+]);
+
+export const CreateCheckinSchema = z.object({
+  locationId: z.number().int().positive(),
+  symptoms: z.array(SymptomTypeSchema).min(1),
+  inhalerUsed: z.boolean().default(false),
+  idempotencyKey: z.string().min(1).max(100).optional(),
+});
+export type CreateCheckin = z.infer<typeof CreateCheckinSchema>;
+
+export const CheckinRecordSchema = z.object({
+  id: z.number().int().positive(),
+  locationId: z.number().int().positive(),
+  checkedAt: IsoDateTime,
+  symptoms: z.array(SymptomTypeSchema),
+  inhalerUsed: z.boolean(),
+  exposurePm2524h: z.number().nullable(),
+});
+export type CheckinRecord = z.infer<typeof CheckinRecordSchema>;
+
+export const PersonalThresholdResponseSchema = z.object({
+  pm25Threshold: z.number().positive(),
+  nSamples: z.number().int().nonnegative(),
+  isPersonalized: z.boolean(),
+  updatedAt: IsoDateTime,
+});
+export type PersonalThresholdResponse = z.infer<
+  typeof PersonalThresholdResponseSchema
+>;
+
+export const SchoolActivityDecisionSchema = z.enum([
+  "boleh",
+  "batasi",
+  "pindah_ke_dalam",
+]);
+
+export const SchoolStatusResponseSchema = z.object({
+  schoolId: z.number().int().positive(),
+  schoolName: z.string(),
+  forDate: z.iso.date(),
+  slot: z.enum(["pagi", "siang"]),
+  status: SchoolActivityDecisionSchema,
+  reason: z.string(),
+  aqi: z.number().int().nonnegative(),
+});
+export type SchoolStatusResponse = z.infer<typeof SchoolStatusResponseSchema>;
+
+export const PushSubscriptionBodySchema = z.object({
+  endpoint: z.url(),
+  keys: z.object({
+    p256dh: z.string().min(1),
+    auth: z.string().min(1),
+  }),
+});
+export type PushSubscriptionBody = z.infer<typeof PushSubscriptionBodySchema>;
+
+export const PushSubscriptionResponseSchema = z.object({
+  saved: z.boolean(),
+  endpoint: z.url(),
+});
+export type PushSubscriptionResponse = z.infer<
+  typeof PushSubscriptionResponseSchema
+>;
+
+export const WeeklyReportResponseSchema = z.object({
+  week: z.string(),
+  generatedAt: IsoDateTime,
+  averageAqi: z.number().nonnegative(),
+  worstDay: z.object({
+    date: z.iso.date(),
+    aqi: z.number().int().nonnegative(),
+    category: AqiCategorySchema,
+  }),
+  checkinCount: z.number().int().nonnegative(),
+  disclaimer: z.string(),
+});
+export type WeeklyReportResponse = z.infer<typeof WeeklyReportResponseSchema>;
+
+export const RealtimeNegotiateResponseSchema = z.object({
+  mode: z.enum(["webpubsub", "polling-fallback"]),
+  pollIntervalSeconds: z.number().int().positive(),
+});
+export type RealtimeNegotiateResponse = z.infer<
+  typeof RealtimeNegotiateResponseSchema
+>;
