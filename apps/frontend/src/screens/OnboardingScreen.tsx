@@ -3,37 +3,41 @@
 import { useState } from "react";
 import { AqiBadge, Button, Switch } from "@/components/ui";
 import { ArrowLeftIcon, BellIcon, CheckIcon, SunriseIcon } from "@/components/icons";
+import type { HealthCondition, Profile } from "@atmoguard/shared";
 import { HEALTH_CONDITIONS, THRESHOLD_OPTIONS } from "@/lib/data";
 import { aqiColor } from "@/lib/aqi";
 
 export interface OnboardingResult {
-  conditions: string[];
-  threshold: string;
-  prefs: { realtime: boolean; daily: boolean; forecast: boolean };
+  conditions: HealthCondition[];
+  threshold: Profile["threshold"];
+  prefs: Pick<Profile["prefs"], "realtime" | "daily" | "forecast">;
 }
 
 interface OnboardingScreenProps {
   onBack: () => void;
   onComplete: (result: OnboardingResult) => void;
+  saving?: boolean;
+  error?: string | null;
 }
 
-export function OnboardingScreen({ onBack, onComplete }: OnboardingScreenProps) {
+export function OnboardingScreen({ onBack, onComplete, saving, error }: OnboardingScreenProps) {
   const [step, setStep] = useState<0 | 1>(0);
-  const [conditions, setConditions] = useState<string[]>(["none"]);
-  const [threshold, setThreshold] = useState<string>("sensitive");
+  const [conditions, setConditions] = useState<HealthCondition[]>(["none"]);
+  const [threshold, setThreshold] = useState<Profile["threshold"]>("sensitive");
   const [prefs, setPrefs] = useState({
     realtime: true,
     daily: true,
     forecast: true,
   });
 
-  function toggleCondition(id: string) {
+  function toggleCondition(id: HealthCondition) {
     if (id === "none") { setConditions(["none"]); return; }
     setConditions((prev) => {
       const without = prev.filter((c) => c !== "none");
-      return without.includes(id)
+      const next = without.includes(id)
         ? without.filter((c) => c !== id)
         : [...without, id];
+      return next.length > 0 ? next : ["none"];
     });
   }
 
@@ -164,8 +168,13 @@ export function OnboardingScreen({ onBack, onComplete }: OnboardingScreenProps) 
       )}
 
       <div className="mt-8">
-        <Button fullWidth onClick={handlePrimary}>
-          {step === 0 ? "Lanjut" : "Mulai Memantau"}
+        {error && (
+          <p role="alert" className="mb-3 text-center text-sm text-red-400">
+            {error}
+          </p>
+        )}
+        <Button fullWidth onClick={handlePrimary} disabled={saving}>
+          {step === 0 ? "Lanjut" : saving ? "Menyimpan…" : "Mulai Memantau"}
         </Button>
       </div>
     </div>
