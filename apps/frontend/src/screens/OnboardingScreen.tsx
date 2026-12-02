@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@/components/ui";
+import { AqiBadge, Button, Switch } from "@/components/ui";
 import { ArrowLeftIcon, BellIcon, CheckIcon, SunriseIcon } from "@/components/icons";
 import { HEALTH_CONDITIONS, THRESHOLD_OPTIONS } from "@/lib/data";
-import { aqiColor, aqiSoft } from "@/lib/aqi";
+import { aqiColor } from "@/lib/aqi";
 
 export interface OnboardingResult {
   conditions: string[];
@@ -56,18 +56,19 @@ export function OnboardingScreen({ onBack, onComplete }: OnboardingScreenProps) 
             type="button"
             onClick={handleBack}
             className="inline-flex h-10 w-10 items-center justify-center rounded-full text-slate transition-colors hover:bg-white/8"
-            aria-label="Go back"
+            aria-label="Kembali"
           >
             <ArrowLeftIcon className="h-5 w-5" />
           </button>
-          <span className="text-sm font-medium text-slate">Step {step + 1} of 2</span>
+          <span className="text-sm font-medium text-slate">Langkah {step + 1} dari 2</span>
         </div>
         <div className="mt-4 flex gap-2">
           {[0, 1].map((i) => (
             <span
               key={i}
-              className="h-1.5 flex-1 rounded-full transition-colors"
-              style={{backgroundColor: i <= step ? "#0EA5E9" : "rgba(255,255,255,0.1)"}}
+              className={`h-1.5 flex-1 rounded-full transition-colors ${
+                i <= step ? "bg-primary" : "bg-white/10"
+              }`}
             />
           ))}
         </div>
@@ -75,8 +76,8 @@ export function OnboardingScreen({ onBack, onComplete }: OnboardingScreenProps) 
 
       {step === 0 ? (
         <div className="flex flex-1 flex-col animate-fade-up">
-          <h1 className="font-outfit text-2xl font-black text-foreground">Health Profile</h1>
-          <p className="mt-1 text-sm text-slate">Help us personalize alerts for your health needs</p>
+          <h1 className="font-outfit text-2xl font-black text-foreground">Profil Kesehatan</h1>
+          <p className="mt-1 text-sm text-slate">Bantu kami menyesuaikan peringatan dengan kondisi kesehatanmu</p>
           <div className="mt-6 space-y-2.5">
             {HEALTH_CONDITIONS.map(({ id, label }) => {
               const selected = conditions.includes(id);
@@ -85,6 +86,7 @@ export function OnboardingScreen({ onBack, onComplete }: OnboardingScreenProps) 
                   key={id}
                   type="button"
                   onClick={() => toggleCondition(id)}
+                  aria-pressed={selected}
                   className={`flex w-full items-center justify-between rounded-2xl border p-4 text-left transition-all ${
                     selected
                       ? "border-primary bg-primary/10"
@@ -108,8 +110,8 @@ export function OnboardingScreen({ onBack, onComplete }: OnboardingScreenProps) 
         </div>
       ) : (
         <div className="flex flex-1 flex-col animate-fade-up">
-          <h1 className="font-outfit text-2xl font-black text-foreground">Alert Threshold</h1>
-          <p className="mt-1 text-sm text-slate">When should we notify you about air quality?</p>
+          <h1 className="font-outfit text-2xl font-black text-foreground">Batas Peringatan</h1>
+          <p className="mt-1 text-sm text-slate">Kapan kami perlu memberi tahu kamu soal kualitas udara?</p>
           <div className="mt-6 space-y-2.5">
             {THRESHOLD_OPTIONS.map(({ id, label, range, aqi }) => {
               const selected = threshold === id;
@@ -119,6 +121,7 @@ export function OnboardingScreen({ onBack, onComplete }: OnboardingScreenProps) 
                   key={id}
                   type="button"
                   onClick={() => setThreshold(id)}
+                  aria-pressed={selected}
                   className={`flex w-full items-center gap-3 rounded-2xl border p-4 text-left transition-all ${
                     selected
                       ? "border-primary bg-primary/10"
@@ -130,12 +133,7 @@ export function OnboardingScreen({ onBack, onComplete }: OnboardingScreenProps) 
                     <span className="block font-outfit text-base font-semibold text-foreground">{label}</span>
                     <span className="block text-xs text-slate">AQI {range}</span>
                   </span>
-                  <span
-                    className="rounded-full px-2.5 py-0.5 text-xs font-semibold"
-                    style={{color, backgroundColor: aqiSoft(aqi)}}
-                  >
-                    {aqi}
-                  </span>
+                  <AqiBadge aqi={aqi} showValue />
                 </button>
               );
             })}
@@ -144,20 +142,20 @@ export function OnboardingScreen({ onBack, onComplete }: OnboardingScreenProps) 
           <div className="mt-6 space-y-2.5">
             <NotifRow
               icon={<BellIcon className="h-5 w-5 text-primary" />}
-              title="Real-time air quality alerts"
+              title="Peringatan kualitas udara real-time"
               on={prefs.realtime}
               onToggle={() => setPrefs((p) => ({ ...p, realtime: !p.realtime }))}
             />
             <NotifRow
               icon={<SunriseIcon className="h-5 w-5 text-aqi-moderate" />}
-              title="Daily AQI summary at 7 AM"
+              title="Ringkasan AQI harian pukul 07.00"
               on={prefs.daily}
               onToggle={() => setPrefs((p) => ({ ...p, daily: !p.daily }))}
             />
             <NotifRow
               icon={<BellIcon className="h-5 w-5 text-aqi-sensitive" />}
-              title="Forecast Alerts"
-              subtitle="Advance warning of poor air days"
+              title="Peringatan Prakiraan"
+              subtitle="Peringatan dini hari dengan udara buruk"
               on={prefs.forecast}
               onToggle={() => setPrefs((p) => ({ ...p, forecast: !p.forecast }))}
             />
@@ -167,7 +165,7 @@ export function OnboardingScreen({ onBack, onComplete }: OnboardingScreenProps) 
 
       <div className="mt-8">
         <Button fullWidth onClick={handlePrimary}>
-          {step === 0 ? "Continue" : "Start Monitoring"}
+          {step === 0 ? "Lanjut" : "Mulai Memantau"}
         </Button>
       </div>
     </div>
@@ -196,19 +194,7 @@ function NotifRow({
         <span className="block text-sm font-medium text-foreground">{title}</span>
         {subtitle && <span className="block text-xs text-slate">{subtitle}</span>}
       </span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={on}
-        onClick={onToggle}
-        className="relative h-6 w-11 shrink-0 rounded-full transition-colors"
-        style={{backgroundColor: on ? "#0EA5E9" : "rgba(255,255,255,0.15)"}}
-      >
-        <span
-          className="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform"
-          style={{transform: on ? "translateX(20px)" : "translateX(0)"}}
-        />
-      </button>
+      <Switch checked={on} onChange={onToggle} label={title} />
     </div>
   );
 }

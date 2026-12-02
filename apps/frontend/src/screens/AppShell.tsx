@@ -11,10 +11,10 @@ import { ProfilePage } from "./ProfilePage";
 import type { OnboardingResult } from "./OnboardingScreen";
 
 const SIDEBAR_TABS = [
-  { key: "home" as TabKey,     label: "Home",     Icon: HomeIcon },
-  { key: "alerts" as TabKey,   label: "Alerts",   Icon: BellIcon },
-  { key: "forecast" as TabKey, label: "Forecast", Icon: ChartIcon },
-  { key: "profile" as TabKey,  label: "Profile",  Icon: UserIcon },
+  { key: "home" as TabKey,     label: "Beranda",  Icon: HomeIcon },
+  { key: "alerts" as TabKey,   label: "Peringatan", Icon: BellIcon },
+  { key: "forecast" as TabKey, label: "Prakiraan", Icon: ChartIcon },
+  { key: "profile" as TabKey,  label: "Profil",   Icon: UserIcon },
 ];
 
 interface AppShellProps {
@@ -33,7 +33,7 @@ export function AppShell({ userName, profile, onLogout }: AppShellProps) {
         <div className="flex items-center px-5 py-5 border-b border-white/10">
           <Logo size={26} />
         </div>
-        <nav className="flex flex-col gap-1 px-3 py-4" aria-label="Primary">
+        <nav className="flex flex-col gap-1 px-3 py-4" aria-label="Navigasi utama">
           {SIDEBAR_TABS.map(({ key, label, Icon }) => {
             const isActive = key === tab;
             return (
@@ -42,21 +42,15 @@ export function AppShell({ userName, profile, onLogout }: AppShellProps) {
                 type="button"
                 onClick={() => setTab(key)}
                 className={`flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors ${
-                  isActive ? "bg-primary/15" : "hover:bg-white/6"
+                  isActive ? "bg-primary/15 text-primary" : "text-slate hover:bg-white/6"
                 }`}
                 aria-current={isActive ? "page" : undefined}
               >
                 <Icon
                   className="h-5 w-5"
-                  style={{color: isActive ? "#0EA5E9" : "#94A3B8"}}
                   strokeWidth={isActive ? 2.4 : 2}
                 />
-                <span
-                  className="text-sm font-semibold"
-                  style={{color: isActive ? "#0EA5E9" : "#94A3B8"}}
-                >
-                  {label}
-                </span>
+                <span className="text-sm font-semibold">{label}</span>
               </button>
             );
           })}

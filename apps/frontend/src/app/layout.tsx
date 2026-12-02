@@ -17,7 +17,7 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: "AtmoGuard",
   description:
-    "Monitor local air quality with real-time updates, personalized alerts, and preventive tips to stay informed and protect your health.",
+    "Pantau kualitas udara di sekitarmu secara real-time, dapatkan peringatan sesuai kondisi kesehatanmu, dan tips pencegahan untuk melindungi diri.",
 };
 
 export const viewport: Viewport = {
@@ -30,7 +30,7 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${outfit.variable} ${inter.variable}`}>
+    <html lang="id" className={`${outfit.variable} ${inter.variable}`}>
       <body>{children}</body>
     </html>
   );

@@ -7,22 +7,22 @@ import { BellIcon, ChartIcon, MapPinIcon } from "@/components/icons";
 const FEATURES = [
   {
     Icon: MapPinIcon,
-    title: "Real-time monitoring",
-    body: "Live AQI readings for your city, updated throughout the day.",
+    title: "Pemantauan real-time",
+    body: "Data AQI kotamu, diperbarui sepanjang hari.",
     color: "#0EA5E9",
     soft: "rgba(14,165,233,0.12)",
   },
   {
     Icon: BellIcon,
-    title: "Personalized alerts",
-    body: "Get notified the moment air quality crosses your threshold.",
+    title: "Peringatan personal",
+    body: "Dapat notifikasi begitu kualitas udara melewati batasmu.",
     color: "#00E6B1",
     soft: "rgba(0, 230, 177, 0.12)",
   },
   {
     Icon: ChartIcon,
-    title: "7-day forecast",
-    body: "Plan ahead with air quality predictions and preventive tips.",
+    title: "Prakiraan 7 hari",
+    body: "Rencanakan aktivitas dengan prakiraan kualitas udara dan tips pencegahan.",
     color: "#FF5C00",
     soft: "rgba(255, 92, 0, 0.12)",
   },
@@ -48,11 +48,11 @@ export function LandingScreen({ onGetStarted }: { onGetStarted: () => void }) {
         </div>
 
         <h1 className="font-outfit text-5xl font-black leading-tight text-foreground sm:text-6xl">
-          Breathe <span className="text-primary">smarter</span>
+          Bernapas lebih <span className="text-primary">cerdas</span>
         </h1>
         <p className="mt-3 max-w-xs text-base leading-relaxed text-slate">
-          Monitor local air quality with real-time updates, personalized
-          alerts, and preventive tips to protect your health.
+          Pantau kualitas udara di sekitarmu secara real-time, dengan
+          peringatan personal dan tips pencegahan untuk melindungi kesehatanmu.
         </p>
 
         {/* Feature cards */}
@@ -84,7 +84,7 @@ export function LandingScreen({ onGetStarted }: { onGetStarted: () => void }) {
       {/* CTA */}
       <div className="relative mx-auto mt-8 w-full max-w-md">
         <Button fullWidth onClick={onGetStarted}>
-          Get Started
+          Mulai
         </Button>
         <div className="mt-4 flex items-center justify-center">
           <Logo size={22} />

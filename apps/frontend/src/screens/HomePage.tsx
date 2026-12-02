@@ -11,7 +11,7 @@ import {
   SunriseIcon,
   WindIcon,
 } from "@/components/icons";
-import { aqiColor, aqiInfo, aqiSoft } from "@/lib/aqi";
+import { aqiColor, aqiInfo } from "@/lib/aqi";
 import { HEALTH_TIPS, HOURLY, LOCATIONS, type HealthTip } from "@/lib/data";
 
 const TIP_ICON: Record<HealthTip["icon"], typeof MaskIcon> = {
@@ -29,11 +29,11 @@ export function HomePage({ userName }: { userName: string }) {
   const maxHourly = Math.max(...HOURLY.map((h) => h.aqi));
 
   const pollutants = [
-    { label: "PM2.5", value: location.pm25, unit: "µg/m³", sub: "Fine particulate" },
-    { label: "PM10",  value: location.pm10, unit: "µg/m³", sub: "Coarse particulate" },
-    { label: "O₃",   value: location.o3,   unit: "ppb",    sub: "Ground-level ozone" },
-    { label: "NO₂",  value: location.no2,  unit: "ppb",    sub: "Nitrogen dioxide" },
-    { label: "CO",   value: location.co,   unit: "ppm",    sub: "Carbon monoxide" },
+    { label: "PM2.5", value: location.pm25, unit: "µg/m³", sub: "Partikel halus" },
+    { label: "PM10",  value: location.pm10, unit: "µg/m³", sub: "Partikel kasar" },
+    { label: "O₃",   value: location.o3,   unit: "ppb",    sub: "Ozon permukaan" },
+    { label: "NO₂",  value: location.no2,  unit: "ppb",    sub: "Nitrogen dioksida" },
+    { label: "CO",   value: location.co,   unit: "ppm",    sub: "Karbon monoksida" },
   ];
 
   return (
@@ -41,7 +41,7 @@ export function HomePage({ userName }: { userName: string }) {
       {/* Greeting + location */}
       <div className="flex items-start justify-between">
         <div>
-          <p className="font-outfit text-sm font-medium text-slate">Good morning,</p>
+          <p className="font-outfit text-sm font-medium text-slate">Selamat pagi,</p>
           <h1 className="font-outfit text-3xl font-black text-foreground">
             {userName}
           </h1>
@@ -53,7 +53,7 @@ export function HomePage({ userName }: { userName: string }) {
       </div>
 
       {/* Location selector */}
-      <div className="scrollbar-hide -mx-5 mt-4 flex gap-2 overflow-x-auto px-5">
+      <div className="scrollbar-hide -mx-5 mt-4 flex gap-2 overflow-x-auto px-5" role="group" aria-label="Pilih lokasi">
         {LOCATIONS.map((l) => {
           const active = l.id === locationId;
           return (
@@ -61,10 +61,11 @@ export function HomePage({ userName }: { userName: string }) {
               key={l.id}
               type="button"
               onClick={() => setLocationId(l.id)}
-              className="shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all"
-              style={{borderColor: active ? aqiColor(l.aqi) : "rgba(255,255,255,0.12)",
-                backgroundColor: active ? aqiSoft(l.aqi) : "transparent",
-                color: active ? aqiColor(l.aqi) : "#94A3B8",}}
+              aria-pressed={active}
+              className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                active ? "text-foreground" : "border-white/12 text-slate"
+              }`}
+              style={active ? { borderColor: aqiColor(l.aqi), backgroundColor: aqiInfo(l.aqi).tint } : undefined}
             >
               {l.city}
             </button>
@@ -82,13 +83,13 @@ export function HomePage({ userName }: { userName: string }) {
         </p>
         <div className="mt-3 flex items-center gap-1.5 text-xs text-slate">
           <span className="h-1.5 w-1.5 rounded-full bg-aqi-good animate-live-pulse" />
-          Live · Updated 2 min ago
+          Langsung · Diperbarui 2 menit lalu
         </div>
       </div>
 
       {/* Pollutants */}
       <div className="mt-8">
-        <h2 className="mb-3 font-outfit text-lg font-bold text-foreground">🔬 Pollutants</h2>
+        <h2 className="mb-3 font-outfit text-lg font-bold text-foreground">🔬 Polutan</h2>
         <div className="scrollbar-hide -mx-5 flex gap-3 overflow-x-auto px-5 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 lg:grid-cols-5">
           {pollutants.map((p) => (
             <div
@@ -111,7 +112,7 @@ export function HomePage({ userName }: { userName: string }) {
       {/* Hourly chart */}
       <Card className="mt-6">
         <h2 className="font-outfit text-lg font-bold text-foreground">
-          Today&apos;s Hourly AQI
+          AQI per Jam Hari Ini
         </h2>
         <div className="mt-5 flex h-32 items-end justify-between gap-1.5">
           {HOURLY.map((h) => (
@@ -136,7 +137,7 @@ export function HomePage({ userName }: { userName: string }) {
       {/* Health tips */}
       <div className="mt-6">
         <h2 className="mb-3 font-outfit text-lg font-bold text-foreground">
-          Tips &amp; Preventive Measures
+          Tips &amp; Pencegahan
         </h2>
         <div className="space-y-2.5 sm:grid sm:grid-cols-2 sm:gap-2.5 sm:space-y-0">
           {HEALTH_TIPS.map((tip) => {

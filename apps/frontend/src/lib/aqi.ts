@@ -1,84 +1,73 @@
-export type AqiCategory =
-  | "good"
-  | "moderate"
-  | "sensitive"
-  | "unhealthy"
-  | "hazardous";
+import { categoryForAqi, type AqiCategory } from "@atmoguard/shared";
 
+export type { AqiCategory };
+
+/**
+ * Tampilan kategori AQI. Batas kategori diambil dari @atmoguard/shared;
+ * file ini hanya berisi teks dan warna (token CSS di globals.css).
+ */
 export interface AqiInfo {
   category: AqiCategory;
   label: string;
   shortLabel: string;
-  color: string;
-  soft: string;
   range: string;
   advice: string;
+  /** Warna utama kategori. */
+  color: string;
+  /** Warna teks di atas `color` (kontras ≥ 4.5:1). */
+  onColor: string;
+  /** Latar transparan bernuansa kategori. */
+  tint: string;
 }
 
-const SCALE: Record<AqiCategory, Omit<AqiInfo, "category">> = {
+const TEXT: Record<AqiCategory, Pick<AqiInfo, "label" | "shortLabel" | "range" | "advice">> = {
   good: {
-    label: "Good",
-    shortLabel: "Good",
-    color: "#00E6B1",
-    soft: "#E6FBF7",
+    label: "Baik",
+    shortLabel: "Baik",
     range: "0–50",
-    advice: "Air quality is satisfactory. Enjoy your usual outdoor activities.",
+    advice: "Kualitas udara baik. Aman untuk beraktivitas di luar ruangan seperti biasa.",
   },
   moderate: {
-    label: "Moderate",
-    shortLabel: "Moderate",
-    color: "#FBC500",
-    soft: "#FEF9E7",
+    label: "Sedang",
+    shortLabel: "Sedang",
     range: "51–100",
-    advice: "Slightly reduced air quality. Unusually sensitive people should take care.",
+    advice: "Kualitas udara sedikit menurun. Orang yang sangat sensitif sebaiknya berhati-hati.",
   },
   sensitive: {
-    label: "Unhealthy for Sensitive Groups",
-    shortLabel: "Sensitive",
-    color: "#FF5C00",
-    soft: "#FFF0E8",
+    label: "Tidak Sehat bagi Kelompok Sensitif",
+    shortLabel: "Sensitif",
     range: "101–150",
-    advice: "Sensitive individuals affected. Limit prolonged outdoor exertion.",
+    advice: "Kelompok sensitif dapat terdampak. Kurangi aktivitas berat di luar ruangan.",
   },
   unhealthy: {
-    label: "Unhealthy",
-    shortLabel: "Unhealthy",
-    color: "#B22222",
-    soft: "#FDECEA",
+    label: "Tidak Sehat",
+    shortLabel: "Tidak Sehat",
     range: "151–200",
-    advice: "Everyone may feel effects. Reduce outdoor activity and wear a mask.",
+    advice: "Semua orang dapat merasakan dampaknya. Kurangi aktivitas di luar dan pakai masker.",
   },
   hazardous: {
-    label: "Hazardous",
-    shortLabel: "Hazardous",
-    color: "#52215A",
-    soft: "#F3EAF5",
+    label: "Berbahaya",
+    shortLabel: "Berbahaya",
     range: "201+",
-    advice: "Health emergency level. Stay indoors with purified air.",
+    advice: "Tingkat darurat kesehatan. Tetap di dalam ruangan dengan udara yang tersaring.",
   },
 };
 
-export function categoryForAqi(aqi: number): AqiCategory {
-  if (aqi <= 50) return "good";
-  if (aqi <= 100) return "moderate";
-  if (aqi <= 150) return "sensitive";
-  if (aqi <= 200) return "unhealthy";
-  return "hazardous";
+export function aqiCategoryInfo(category: AqiCategory): AqiInfo {
+  const color = `var(--color-aqi-${category})`;
+  return {
+    category,
+    ...TEXT[category],
+    color,
+    onColor: `var(--color-aqi-${category}-fg)`,
+    tint: `color-mix(in srgb, ${color} 16%, transparent)`,
+  };
 }
 
 export function aqiInfo(aqi: number): AqiInfo {
-  const category = categoryForAqi(aqi);
-  return { category, ...SCALE[category] };
+  return aqiCategoryInfo(categoryForAqi(aqi));
 }
 
 export function aqiColor(aqi: number): string {
-  return SCALE[categoryForAqi(aqi)].color;
-}
-
-export function aqiSoft(aqi: number): string {
-  return SCALE[categoryForAqi(aqi)].soft;
-}
-
-export function aqiLabel(aqi: number): string {
-  return SCALE[categoryForAqi(aqi)].label;
+  return aqiInfo(aqi).color;
 }
