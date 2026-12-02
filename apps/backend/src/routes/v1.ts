@@ -32,6 +32,7 @@ import {
   type WeeklyReportResponse,
 } from "@atmoguard/shared";
 import {
+  checkDbReady,
   findLocationByIdRepo,
   findNearestLocationRepo,
   getAqiHistoryRepo,
@@ -72,12 +73,15 @@ export function createV1Router(verifyToken?: TokenVerifier) {
   const router = Router();
   const requireAuth = createAuthMiddleware(verifyToken);
 
-  router.get("/health", (_req, res) => {
+  router.get("/health", async (_req, res) => {
+    const [dbOk, cacheOk] = await Promise.all([checkDbReady(), cache.ping()]);
+    const healthy = dbOk && cacheOk;
     const body: HealthResponse = {
-      status: "ok",
+      status: healthy ? "ok" : "degraded",
       timestamp: new Date().toISOString(),
+      checks: { db: dbOk, cache: cacheOk },
     };
-    res.json(body);
+    return res.status(healthy ? 200 : 503).json(body);
   });
 
   router.get(
@@ -113,7 +117,9 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     validateParams(IdParamSchema),
     async (_req, res) => {
       const { id } = res.locals.params as { id: number };
-      const cached = cache.get<LocationAqiResponse>(cacheKeys.aqiLatest(id));
+      const cached = await cache.get<LocationAqiResponse>(
+        cacheKeys.aqiLatest(id),
+      );
       if (cached) {
         return res.json(cached);
       }
@@ -128,7 +134,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
         location,
         reading,
       };
-      cache.set(cacheKeys.aqiLatest(id), body, 600);
+      await cache.set(cacheKeys.aqiLatest(id), body, 600);
       return res.json(body);
     },
   );
@@ -159,7 +165,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     validateParams(LocationIdParamSchema),
     async (_req, res) => {
       const { locationId } = res.locals.params as { locationId: number };
-      const cached = cache.get<ForecastResponse>(
+      const cached = await cache.get<ForecastResponse>(
         cacheKeys.aqiForecast(locationId),
       );
       if (cached) {
@@ -174,7 +180,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
         ...fixtures.fixtureForecast,
         locationId,
       };
-      cache.set(cacheKeys.aqiForecast(locationId), body, 3600);
+      await cache.set(cacheKeys.aqiForecast(locationId), body, 3600);
       return res.json(body);
     },
   );

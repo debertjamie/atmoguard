@@ -214,3 +214,16 @@ export async function getAqiHistoryRepo(
     },
   ].slice(-hours);
 }
+
+export async function checkDbReady(): Promise<boolean> {
+  if (!isSupabaseConfigured()) return true;
+  try {
+    const { error } = await getSupabaseClient()
+      .from("locations")
+      .select("location_id")
+      .limit(1);
+    return !error;
+  } catch {
+    return false;
+  }
+}
