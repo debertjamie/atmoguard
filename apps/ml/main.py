@@ -3,8 +3,9 @@ import sys
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
-from haze_eta import estimate_haze_eta
 from pydantic import BaseModel, Field
+
+from haze_eta import estimate_haze_eta
 
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 if CURRENT_DIR not in sys.path:
