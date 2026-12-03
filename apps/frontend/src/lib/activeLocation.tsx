@@ -1,7 +1,7 @@
 "use client";
 
 import type { Location } from "@atmoguard/shared";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { useApi } from "./useApi";
 
 /** Lokasi yang sedang dilihat, dipakai bersama oleh semua halaman. */
@@ -13,6 +13,9 @@ interface ActiveLocation {
   here: ReturnType<typeof useApi<"currentAqi">>;
   /** Masih menunggu izin atau hasil lokasi dari browser. */
   locating: boolean;
+  /** Kota yang pernah dibuka di Beranda selama aplikasi terbuka, supaya tidak hilang dari pilihan. */
+  visited: Location[];
+  visit: (location: Location) => void;
 }
 
 const KEY = "atmoguard.activeLocation";
@@ -26,6 +29,8 @@ export function ActiveLocationProvider({ children }: { children: ReactNode }) {
   const [chosen, setChosen] = useState(readSaved);
   const [coords, setCoords] = useState(DEFAULT_COORDS);
   const [locating, setLocating] = useState(true);
+  const [visited, setVisited] = useState<Location[]>([]);
+  const visit = useCallback((l: Location) => setVisited((prev) => uniqueLocations([...prev, l])), []);
   const here = useApi("currentAqi", { query: coords });
 
   useEffect(() => {
@@ -54,7 +59,7 @@ export function ActiveLocationProvider({ children }: { children: ReactNode }) {
 
   return (
     <ActiveLocationContext.Provider
-      value={{ locationId: chosen ?? here.data?.location.id ?? null, setLocationId, here, locating }}
+      value={{ locationId: chosen ?? here.data?.location.id ?? null, setLocationId, here, locating, visited, visit }}
     >
       {children}
     </ActiveLocationContext.Provider>

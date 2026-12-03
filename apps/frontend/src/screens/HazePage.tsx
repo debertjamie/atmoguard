@@ -7,11 +7,15 @@ import { CLOUD } from "@/components/MegaMendung";
 import { Skeleton, StateMessage } from "@/components/ui";
 import { useActiveLocation } from "@/lib/activeLocation";
 import { errorMessage } from "@/lib/api";
-import { formatCalendarDay, formatHour, wibDate } from "@/lib/format";
+import { formatHour, formatWeekday } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
 
 const HOUR = 3_600_000;
-const CONFIDENCE = { low: "rendah", medium: "sedang", high: "tinggi" } as const;
+const CONFIDENCE = {
+  low: "Belum tentu sampai, karena arah angin bisa berubah.",
+  medium: "Cukup mungkin sampai ke kotamu.",
+  high: "Kemungkinan besar sampai ke kotamu.",
+} as const;
 const DIRECTIONS = ["utara", "timur laut", "timur", "tenggara", "selatan", "barat daya", "barat", "barat laut"];
 
 /** Arah titik api dilihat dari kota, dalam radian searah jarum jam dari utara. */
@@ -81,14 +85,14 @@ export function HazePage() {
                 <span className="text-2xl font-bold leading-tight">{i + 1}</span>
                 <div>
                   <h2 className="text-lg font-bold">
-                    {formatCalendarDay(wibDate(Date.parse(e.etaAt))).day} pukul {formatHour(e.etaAt)} WIB
+                    {formatWeekday(e.etaAt)} pukul {formatHour(e.etaAt)} WIB
                   </h2>
                   <p>
                     Titik api {Math.round(e.distanceKm)} km di {directionName(bearing(location, e.hotspot))}
                   </p>
                   <p className="text-slate">
-                    Udara bisa menjadi {ispuInfo(calculateIspuFromPm25(e.expectedPm25)).label}. Keyakinan{" "}
-                    {CONFIDENCE[e.confidence]}.
+                    {CONFIDENCE[e.confidence]} Udara bisa menjadi{" "}
+                    {ispuInfo(calculateIspuFromPm25(e.expectedPm25)).label}.
                   </p>
                 </div>
               </li>

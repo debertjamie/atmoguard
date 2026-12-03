@@ -2,6 +2,7 @@
 
 import { ispuInfo, type PollutantKey } from "@atmoguard/shared";
 import Link from "next/link";
+import { useEffect } from "react";
 import {
   ChevronRightIcon,
   DropletIcon,
@@ -39,7 +40,7 @@ const POLLUTANTS: { key: PollutantKey; label: string; sub: string }[] = [
 
 export function HomePage() {
   const { user } = useSession();
-  const { locationId, setLocationId, here, locating } = useActiveLocation();
+  const { locationId, setLocationId, here, locating, visited, visit } = useActiveLocation();
 
   const favorites = useApi("listFavorites", {});
   const idParams = locationId ? { params: { id: locationId } } : null;
@@ -50,11 +51,18 @@ export function HomePage() {
   const failed = current.status === "error" ? current : locationId === null && here.status === "error" ? here : null;
   const reading = current.data?.reading;
   const info = reading && aqiInfo(reading.aqi);
+  const active = current.data?.location;
+  const hereId = here.data?.location.id;
+  // Lokasi pengguna sudah selalu tampil. Data kota lama yang belum berganti juga tidak dihitung.
+  useEffect(() => {
+    if (active && active.id === locationId && active.id !== hereId) visit(active);
+  }, [active, locationId, hereId, visit]);
   // Urutan tetap: lokasi pengguna, lalu favorit. Memilih kota tidak memindahkannya.
   const locations = uniqueLocations([
     here.data?.location,
     ...(favorites.data?.favorites.map((f) => f.location) ?? []),
-    current.data?.location,
+    ...visited,
+    active,
   ]);
 
   return (
