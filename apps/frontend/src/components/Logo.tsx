@@ -84,11 +84,11 @@ export function Logo({ size = 36, textClassName }: LogoProps) {
     <span className="inline-flex items-center gap-2">
       <LogoMark size={size} />
       <span
-        className={`font-outfit font-black leading-none ${textClassName ?? ""}`}
+        className={`font-bold leading-none ${textClassName ?? ""}`}
         style={{ fontSize: size * 0.62 }}
       >
-        <span className="text-ink">Atmo</span>
-        <span className="text-aqi-good">Guard</span>
+        <span className="text-foreground">Atmo</span>
+        <span className="text-primary">Guard</span>
       </span>
     </span>
   );

@@ -1,143 +1,99 @@
 @import "tailwindcss";
 
-/* ----- AtmoGuard design tokens — dark theme ----- */
+/* ----- Token desain AtmoGuard: tema terang Mega Mendung ----- */
 /* `static`: semua token tetap dikeluarkan sebagai variabel CSS walau tidak dipakai
    oleh kelas utilitas (dipakai lewat var() di lib/aqi.ts). */
 @theme static {
-  --font-outfit: "Outfit", ui-sans-serif, system-ui, sans-serif;
-  --font-inter: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-gabarito), ui-sans-serif, system-ui, sans-serif;
 
-  --color-background: #080E1A;
-  --color-foreground: #F0F6FF;
-  --color-card: rgba(255,255,255,0.06);
-  --color-primary: #0ea5e9;
-  --color-primary-foreground: #ffffff;
-  --color-secondary: rgba(255,255,255,0.08);
-  --color-muted: rgba(255,255,255,0.06);
-  --color-muted-foreground: #94A3B8;
-  --color-border: rgba(255,255,255,0.1);
-  --color-ring: #0ea5e9;
+  --color-background: #eef7fb;
+  --color-foreground: #12233f;
+  --color-slate: #44546c;
+  --color-primary: #1f5f99;
 
-  --color-ink: #F0F6FF;
-  --color-slate: #94A3B8;
-  --color-slate-light: #64748B;
-  --color-slate-lighter: rgba(255,255,255,0.2);
-  --color-line: rgba(255,255,255,0.1);
-  --color-line-soft: rgba(255,255,255,0.06);
-
-  /* AQI scale — unchanged */
-  --color-aqi-good: #00e6b1;
-  --color-aqi-moderate: #fbc500;
-  --color-aqi-sensitive: #ff5c00;
-  --color-aqi-unhealthy: #b22222;
-  --color-aqi-hazardous: #52215a;
+  --color-aqi-good: #7fbfdd;
+  --color-aqi-moderate: #f2c14e;
+  --color-aqi-sensitive: #ee8a4b;
+  --color-aqi-unhealthy: #b7312c;
+  --color-aqi-hazardous: #46264f;
 
   /* Teks di atas warna AQI (kontras ≥ 4.5:1) */
-  --color-aqi-good-fg: #080e1a;
-  --color-aqi-moderate-fg: #080e1a;
-  --color-aqi-sensitive-fg: #080e1a;
+  --color-aqi-good-fg: #0b2545;
+  --color-aqi-moderate-fg: #3a2500;
+  --color-aqi-sensitive-fg: #351000;
   --color-aqi-unhealthy-fg: #ffffff;
   --color-aqi-hazardous-fg: #ffffff;
-
-  --radius-xl2: 1rem;
-}
-
-:root {
-  --radius: 16px;
-}
-
-* {
-  box-sizing: border-box;
 }
 
 /* Tailwind v4 tidak lagi memberi kursor pointer pada tombol. */
 @layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
   button:not(:disabled) {
     cursor: pointer;
   }
-}
-
-html,
-body {
-  margin: 0;
-  padding: 0;
-  background-color: #080E1A;
-}
-
-body {
-  background-color: var(--color-background);
-  color: var(--color-foreground);
-  font-family: var(--font-inter);
-  -webkit-font-smoothing: antialiased;
-}
-
-h1,
-h2,
-h3,
-h4,
-h5,
-h6,
-.font-outfit {
-  font-family: var(--font-outfit);
+  :focus-visible {
+    outline: 2px solid var(--color-foreground);
+    outline-offset: 2px;
+  }
 }
 
 .scrollbar-hide {
   scrollbar-width: none;
-  -ms-overflow-style: none;
 }
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
 }
 
-/* Glass utility */
-.glass {
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  background-color: rgba(255,255,255,0.07);
-  border: 1px solid rgba(255,255,255,0.1);
+/* Langit: warna latar dan awan mengikuti kategori AQI */
+.sky {
+  --sky: #e6ecf0;
+  --sky-ink: #12233f;
+  background-color: var(--sky);
+  color: var(--sky-ink);
+  transition: background-color 0.3s;
 }
-
-.device-shell {
-  width: 100%;
-  max-width: 480px;
-  height: 100dvh;
-  margin-inline: auto;
-  background-color: var(--color-background);
-  position: relative;
-  overflow: hidden;
+.sky[data-category="good"] {
+  --sky: #cde8f3;
+  --sky-ink: #0b2545;
+  --cloud-outer: #3f7fb5;
+  --cloud-middle: #9ccbe4;
+  --cloud-inner: #ffffff;
 }
-
-@media (min-width: 480px) and (max-width: 1023px) {
-  .device-shell {
-    max-width: 420px;
-    height: calc(100dvh - 48px);
-    min-height: 0;
-    margin-block: 24px;
-    border-radius: 36px;
-    box-shadow:
-      0 24px 60px -20px rgba(8, 14, 26, 0.8),
-      0 0 0 10px #050A12,
-      0 0 0 12px #0F172A;
-    overflow: hidden;
-  }
+.sky[data-category="moderate"] {
+  --sky: #f9dc8a;
+  --sky-ink: #3a2500;
+  --cloud-outer: #c98a12;
+  --cloud-middle: #f0bd4c;
+  --cloud-inner: #fff6dc;
 }
-
-@media (min-width: 1024px) {
-  .device-shell {
-    max-width: none;
-    width: 100%;
-    height: 100dvh;
-    min-height: 0;
-    margin-block: 0;
-    border-radius: 0;
-    box-shadow: none;
-    overflow: hidden;
-  }
+.sky[data-category="sensitive"] {
+  --sky: #f7a873;
+  --sky-ink: #351000;
+  --cloud-outer: #b34d1a;
+  --cloud-middle: #e27f43;
+  --cloud-inner: #ffe6d3;
 }
-
-@keyframes radar-pulse {
-  0% { transform: scale(0.6); opacity: 0.9; }
-  100% { transform: scale(1.6); opacity: 0; }
+.sky[data-category="unhealthy"] {
+  --sky: #b7312c;
+  --sky-ink: #ffffff;
+  --cloud-outer: #6d1719;
+  --cloud-middle: #d9675a;
+  --cloud-inner: #f8cfc4;
+}
+.sky[data-category="hazardous"] {
+  --sky: #46264f;
+  --sky-ink: #ffffff;
+  --cloud-outer: #22112a;
+  --cloud-middle: #75547f;
+  --cloud-inner: #cdb9d2;
 }
 
 @keyframes fade-up {
@@ -145,18 +101,8 @@ h6,
   to   { opacity: 1; transform: translateY(0); }
 }
 
-@keyframes live-pulse {
-  0%   { transform: scale(1);   opacity: 1; }
-  50%  { transform: scale(1.4); opacity: 0.5; }
-  100% { transform: scale(1);   opacity: 1; }
-}
-
 .animate-fade-up {
   animation: fade-up 0.4s cubic-bezier(0.4, 0, 0.2, 1) both;
-}
-
-.animate-live-pulse {
-  animation: live-pulse 2s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -166,4 +112,28 @@ h6,
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Penggeser AQI di halaman pembuka */
+.sky-range {
+  appearance: none;
+  height: 2.75rem;
+  background: linear-gradient(var(--sky-ink), var(--sky-ink)) center / 100% 4px no-repeat;
+  cursor: grab;
+}
+.sky-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 4px solid var(--sky-ink);
+  border-radius: 50%;
+  background: var(--cloud-inner);
+}
+.sky-range::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 4px solid var(--sky-ink);
+  border-radius: 50%;
+  background: var(--cloud-inner);
 }

@@ -23,7 +23,7 @@ function activityName(activity: string) {
 }
 
 export function PlanPage() {
-  const { locationId } = useActiveLocation();
+  const { locationId, here } = useActiveLocation();
   const plan = useApi("plan", locationId ? { params: { locationId } } : null);
   const location = useApi("locationAqi", locationId ? { params: { id: locationId } } : null);
 
@@ -39,13 +39,18 @@ export function PlanPage() {
         <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
         Beranda
       </Link>
-      <h1 className="mt-2 font-outfit text-2xl font-black text-foreground">Rencana Hari Ini</h1>
+      <h1 className="mt-2 text-2xl font-bold text-foreground">Rencana Hari Ini</h1>
       <p className="mb-6 mt-0.5 text-sm text-slate">
         {location.data ? `${location.data.location.name} · ` : ""}Waktu dalam WIB
       </p>
 
-      {locationId === null ? (
-        <StateMessage title="Belum ada lokasi" description="Buka Beranda dulu untuk menentukan lokasimu." />
+      {locationId === null && here.status === "error" ? (
+        <StateMessage
+          tone="error"
+          title="Gagal memuat lokasi"
+          description={errorMessage(here.error)}
+          action={{ label: "Coba lagi", onClick: here.reload }}
+        />
       ) : plan.status === "error" ? (
         <StateMessage
           tone="error"
@@ -61,7 +66,7 @@ export function PlanPage() {
           description="Cek AQI saat ini di Beranda sebelum beraktivitas di luar."
         />
       ) : (
-        <ul className="divide-y divide-white/10 border-y border-white/10">
+        <ul className="divide-y divide-foreground/10 border-y border-foreground/10">
           {windows.map((w) => (
             <WindowRow key={`${w.activity}-${w.startAt}`} window={w} />
           ))}
@@ -86,7 +91,7 @@ function WindowRow({ window: w }: { window: ActivityWindow }) {
           </Pill>
         )}
       </div>
-      <p className="mt-1 font-outfit text-2xl font-bold text-foreground">
+      <p className="mt-1 text-2xl font-bold text-foreground">
         {formatHour(w.startAt)}–{formatHour(w.endAt)}
       </p>
       {!past && <p className="mt-1 text-sm leading-relaxed text-slate">{w.advice}</p>}

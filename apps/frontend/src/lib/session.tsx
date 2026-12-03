@@ -45,15 +45,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       afterSignOutUrl="/masuk"
       appearance={{
         variables: {
-          colorPrimary: "#0ea5e9",
+          colorPrimary: "#1f5f99",
           colorPrimaryForeground: "#ffffff",
-          colorBackground: "#111827",
-          colorForeground: "#f0f6ff",
-          colorMutedForeground: "#94a3b8",
-          colorNeutral: "#ffffff",
-          colorInput: "#1b2436",
-          colorInputForeground: "#f0f6ff",
-          fontFamily: "var(--font-inter)",
+          colorBackground: "#ffffff",
+          colorForeground: "#12233f",
+          colorMutedForeground: "#44546c",
+          colorNeutral: "#12233f",
+          colorInput: "#ffffff",
+          colorInputForeground: "#12233f",
+          fontFamily: "var(--font-gabarito)",
           borderRadius: "0.75rem",
         },
       }}

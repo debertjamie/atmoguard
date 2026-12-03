@@ -7,6 +7,7 @@ import {
   categoryForAqi,
   categoryForIspu,
   fixtures,
+  ProfileSchema,
   type AqiReading,
   type EndpointName,
   type Favorite,
@@ -46,12 +47,13 @@ function findLocation(id: number): Location {
   return loc;
 }
 
-/** Variasi harian yang deterministik: puncak siang, terendah dini hari. */
+/** Variasi per jam dan per hari yang deterministik: puncak siang, terendah dini hari. */
 function aqiAt(locationId: number, time: number): number {
   const base = BASE_AQI[locationId] ?? 80;
   const hour = new Date(time).getUTCHours() + 7; // WIB
   const wave = Math.sin(((hour - 8) / 24) * 2 * Math.PI);
-  return Math.max(5, Math.round(base * (1 + 0.25 * wave)));
+  const day = [1, 0.8, 0.7, 1.1, 1.3, 1.2, 0.9][Math.floor((time + 7 * HOUR) / (24 * HOUR)) % 7]!;
+  return Math.max(5, Math.round(base * day * (1 + 0.25 * wave)));
 }
 
 function startOfHour(time = Date.now()) {
@@ -136,7 +138,7 @@ function recommendation(locationId: number): RecommendationResponse {
   const { aqi, category } = reading(locationId);
   const byCategory = {
     good: { activity: "Udara baik. Aman untuk olahraga dan aktivitas di luar ruangan.", mask: null, tips: [TIPS.sunrise, TIPS.droplet] },
-    moderate: { activity: "Aktivitas ringan di luar masih aman; kurangi olahraga berat jika kamu sensitif.", mask: null, tips: [TIPS.sunrise, TIPS.droplet, TIPS.leaf] },
+    moderate: { activity: "Aktivitas ringan di luar masih aman. Kurangi olahraga berat jika kamu sensitif.", mask: null, tips: [TIPS.sunrise, TIPS.droplet, TIPS.leaf] },
     sensitive: { activity: "Kelompok sensitif sebaiknya membatasi aktivitas berat di luar ruangan.", mask: "Pakai masker N95 jika kamu punya asma atau gangguan pernapasan.", tips: [TIPS.mask, TIPS.wind, TIPS.droplet] },
     unhealthy: { activity: "Kurangi aktivitas di luar ruangan, terutama olahraga.", mask: "Pakai masker N95 saat keluar rumah.", tips: [TIPS.mask, TIPS.wind, TIPS.droplet] },
     hazardous: { activity: "Tetap di dalam ruangan dan tutup jendela.", mask: "Pakai masker N95 bila terpaksa keluar.", tips: [TIPS.wind, TIPS.mask] },
@@ -156,7 +158,10 @@ interface MockUser {
 function readUser(): MockUser | null {
   try {
     const raw = localStorage.getItem(STORE_KEY);
-    return raw ? (JSON.parse(raw) as MockUser) : null;
+    if (!raw) return null;
+    const user = JSON.parse(raw) as MockUser;
+    ProfileSchema.parse(user.profile); // Data lama yang tidak valid dianggap belum masuk.
+    return user;
   } catch {
     return null;
   }
