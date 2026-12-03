@@ -2,7 +2,7 @@
 
 import { ispuInfo, type PollutantKey } from "@atmoguard/shared";
 import Link from "next/link";
-import { useEffect } from "react";
+import type { ReactNode } from "react";
 import {
   ChevronRightIcon,
   DropletIcon,
@@ -13,7 +13,7 @@ import {
 } from "@/components/icons";
 import { MegaMendung } from "@/components/MegaMendung";
 import { Skeleton, StateMessage } from "@/components/ui";
-import { uniqueLocations, useActiveLocation } from "@/lib/activeLocation";
+import { useActiveLocation } from "@/lib/activeLocation";
 import { errorMessage } from "@/lib/api";
 import { aqiColor, aqiInfo } from "@/lib/aqi";
 import { formatCalendarDay, formatRelative, greeting, wibDate } from "@/lib/format";
@@ -40,7 +40,7 @@ const POLLUTANTS: { key: PollutantKey; label: string; sub: string }[] = [
 
 export function HomePage() {
   const { user } = useSession();
-  const { locationId, setLocationId, here, locating, visited, visit } = useActiveLocation();
+  const { locationId, chosenId, setLocationId, here, geo } = useActiveLocation();
 
   const favorites = useApi("listFavorites", {});
   const idParams = locationId ? { params: { id: locationId } } : null;
@@ -51,19 +51,6 @@ export function HomePage() {
   const failed = current.status === "error" ? current : locationId === null && here.status === "error" ? here : null;
   const reading = current.data?.reading;
   const info = reading && aqiInfo(reading.aqi);
-  const active = current.data?.location;
-  const hereId = here.data?.location.id;
-  // Lokasi pengguna sudah selalu tampil. Data kota lama yang belum berganti juga tidak dihitung.
-  useEffect(() => {
-    if (active && active.id === locationId && active.id !== hereId) visit(active);
-  }, [active, locationId, hereId, visit]);
-  // Urutan tetap: lokasi pengguna, lalu favorit. Memilih kota tidak memindahkannya.
-  const locations = uniqueLocations([
-    here.data?.location,
-    ...(favorites.data?.favorites.map((f) => f.location) ?? []),
-    ...visited,
-    active,
-  ]);
 
   return (
     <>
@@ -79,21 +66,20 @@ export function HomePage() {
             role="group"
             aria-label="Pilih lokasi"
           >
-            {locations.map((l) => (
-              <button
-                key={l.id}
-                type="button"
-                onClick={() => setLocationId(l.id)}
-                aria-pressed={l.id === locationId}
-                className="min-h-11 shrink-0 rounded-full border border-current px-4 text-base font-medium hover:underline focus-visible:outline-(--sky-ink) aria-pressed:border-(--sky-ink) aria-pressed:bg-(--sky-ink) aria-pressed:text-(--sky)"
-              >
+            <CityButton selected={chosenId === null} onClick={() => setLocationId(null)}>
+              Lokasi saya
+            </CityButton>
+            {favorites.data?.favorites.map(({ location: l }) => (
+              <CityButton key={l.id} selected={chosenId === l.id} onClick={() => setLocationId(l.id)}>
                 {l.name}
-              </button>
+              </CityButton>
             ))}
           </div>
-          {locating && here.data?.location.id === locationId && (
+          {chosenId === null && geo !== "found" && (
             <p className="mt-2 text-base" role="status">
-              Izinkan akses lokasi untuk melihat udara di sekitarmu.
+              {geo === "searching"
+                ? "Izinkan akses lokasi untuk melihat udara di sekitarmu."
+                : "Lokasimu belum bisa dibaca, jadi yang tampil Jakarta Barat. Izinkan akses lokasi di browser."}
             </p>
           )}
 
@@ -117,7 +103,9 @@ export function HomePage() {
                 <span className="text-9xl font-bold leading-[0.8] tracking-tighter">{reading.aqi}</span>
                 <span className="text-base font-medium leading-none">US AQI</span>
               </p>
-              <p className="mt-4 text-lg font-bold leading-tight">{info.label}</p>
+              <p className="mt-4 text-lg font-bold leading-tight">
+                {info.label} di {current.data?.location.name}
+              </p>
               <p className="text-base">
                 {reading.ispu !== null && `ISPU ${reading.ispu} (${ispuInfo(reading.ispu).label}). `}
                 {reading.stale && "Data lama. "}
@@ -238,6 +226,27 @@ function Tip({ icon, title, body }: { icon: keyof typeof TIP_ICON; title: string
         <p className="mt-0.5 leading-relaxed text-slate">{body}</p>
       </div>
     </li>
+  );
+}
+
+function CityButton({
+  selected,
+  onClick,
+  children,
+}: {
+  selected: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={selected}
+      className="min-h-11 shrink-0 rounded-full border border-current px-4 text-base font-medium hover:underline focus-visible:outline-(--sky-ink) aria-pressed:border-(--sky-ink) aria-pressed:bg-(--sky-ink) aria-pressed:text-(--sky)"
+    >
+      {children}
+    </button>
   );
 }
 

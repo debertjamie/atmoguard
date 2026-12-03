@@ -1,24 +1,23 @@
 "use client";
 
 import type { Location } from "@atmoguard/shared";
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useApi } from "./useApi";
 
 /** Lokasi yang sedang dilihat, dipakai bersama oleh semua halaman. */
 interface ActiveLocation {
   /** Pilihan pengguna, atau lokasi terdekat bila belum memilih. `null` selama lokasi terdekat dimuat. */
   locationId: number | null;
-  setLocationId: (id: number) => void;
+  /** Kota yang dipilih pengguna. `null` berarti mengikuti lokasinya. */
+  chosenId: number | null;
+  setLocationId: (id: number | null) => void;
   /** Lokasi terdekat dari pengguna (atau dari DEFAULT_COORDS). */
   here: ReturnType<typeof useApi<"currentAqi">>;
-  /** Masih menunggu izin atau hasil lokasi dari browser. */
-  locating: boolean;
-  /** Kota yang pernah dibuka di Beranda selama aplikasi terbuka, supaya tidak hilang dari pilihan. */
-  visited: Location[];
-  visit: (location: Location) => void;
+  /** Status pembacaan lokasi dari browser. Selain "found", `here` memakai DEFAULT_COORDS. */
+  geo: "searching" | "found" | "off";
 }
 
-const KEY = "atmoguard.activeLocation";
+const KEY = "atmoguard.city";
 
 /** Dipakai sambil menunggu izin lokasi, atau bila izinnya ditolak (Jakarta Barat). */
 const DEFAULT_COORDS = { lat: -6.1674, lon: 106.7637 };
@@ -28,30 +27,29 @@ const ActiveLocationContext = createContext<ActiveLocation | null>(null);
 export function ActiveLocationProvider({ children }: { children: ReactNode }) {
   const [chosen, setChosen] = useState(readSaved);
   const [coords, setCoords] = useState(DEFAULT_COORDS);
-  const [locating, setLocating] = useState(true);
-  const [visited, setVisited] = useState<Location[]>([]);
-  const visit = useCallback((l: Location) => setVisited((prev) => uniqueLocations([...prev, l])), []);
+  const [geo, setGeo] = useState<ActiveLocation["geo"]>("searching");
   const here = useApi("currentAqi", { query: coords });
 
   useEffect(() => {
     if (!("geolocation" in navigator)) {
-      setLocating(false);
+      setGeo("off");
       return;
     }
     navigator.geolocation.getCurrentPosition(
       (p) => {
         setCoords({ lat: p.coords.latitude, lon: p.coords.longitude });
-        setLocating(false);
+        setGeo("found");
       },
-      () => setLocating(false),
-      { timeout: 8000, maximumAge: 10 * 60_000 },
+      () => setGeo("off"),
+      { maximumAge: 10 * 60_000 },
     );
   }, []);
 
-  function setLocationId(id: number) {
+  function setLocationId(id: number | null) {
     setChosen(id);
     try {
-      localStorage.setItem(KEY, String(id));
+      if (id === null) localStorage.removeItem(KEY);
+      else localStorage.setItem(KEY, String(id));
     } catch {
       // Abaikan; pilihan tetap berlaku selama tab terbuka.
     }
@@ -59,7 +57,7 @@ export function ActiveLocationProvider({ children }: { children: ReactNode }) {
 
   return (
     <ActiveLocationContext.Provider
-      value={{ locationId: chosen ?? here.data?.location.id ?? null, setLocationId, here, locating, visited, visit }}
+      value={{ locationId: chosen ?? here.data?.location.id ?? null, chosenId: chosen, setLocationId, here, geo }}
     >
       {children}
     </ActiveLocationContext.Provider>

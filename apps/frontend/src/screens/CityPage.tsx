@@ -12,8 +12,6 @@ import { formatCalendarDay, formatRelative } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
 
 export function CityPage({ id }: { id: number }) {
-  const router = useRouter();
-  const { setLocationId } = useActiveLocation();
   const current = useApi("locationAqi", { params: { id } });
   const forecast = useApi("forecast", { params: { locationId: id } });
 
@@ -58,18 +56,7 @@ export function CityPage({ id }: { id: number }) {
             Diperbarui {formatRelative(current.data.reading.observedAt)}.
           </p>
 
-          <div className="mt-6 flex flex-col gap-3">
-            <FavoriteButton locationId={id} />
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setLocationId(id);
-                router.push("/beranda");
-              }}
-            >
-              Pakai di Beranda
-            </Button>
-          </div>
+          <CityActions locationId={id} />
 
           <h2 className="mb-2 mt-8 text-lg font-bold text-foreground">Prakiraan AQI tertinggi</h2>
           {forecast.status === "error" ? (
@@ -104,19 +91,21 @@ export function CityPage({ id }: { id: number }) {
   );
 }
 
-function FavoriteButton({ locationId }: { locationId: number }) {
+/** Pilihan kota di Beranda berisi kota favorit, jadi "Pakai di Beranda" juga menyimpannya. */
+function CityActions({ locationId }: { locationId: number }) {
+  const router = useRouter();
+  const { chosenId, setLocationId } = useActiveLocation();
   const favorites = useApi("listFavorites", {});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const busy = saving || favorites.status === "loading";
   const saved = favorites.data?.favorites.some((f) => f.location.id === locationId);
 
-  async function toggle() {
+  async function run(action: () => Promise<void>) {
     setSaving(true);
     setError(null);
     try {
-      if (saved) await api("removeFavorite", { params: { locationId } });
-      else await api("addFavorite", { body: { locationId } });
-      favorites.reload();
+      await action();
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -124,26 +113,40 @@ function FavoriteButton({ locationId }: { locationId: number }) {
     }
   }
 
+  async function toggle() {
+    if (saved) {
+      await api("removeFavorite", { params: { locationId } });
+      if (chosenId === locationId) setLocationId(null);
+    } else {
+      await api("addFavorite", { body: { locationId } });
+    }
+    favorites.reload();
+  }
+
+  async function showOnHome() {
+    if (!saved) await api("addFavorite", { body: { locationId } });
+    setLocationId(locationId);
+    router.push("/beranda");
+  }
+
   if (favorites.status === "error") {
     return (
-      <Button variant="secondary" onClick={favorites.reload}>
+      <Button variant="secondary" fullWidth className="mt-6" onClick={favorites.reload}>
         Muat ulang favorit
       </Button>
     );
   }
 
   return (
-    <div>
-      <Button
-        variant="secondary"
-        fullWidth
-        disabled={saving || favorites.status === "loading"}
-        onClick={toggle}
-      >
+    <div className="mt-6 flex flex-col gap-3">
+      <Button variant="secondary" disabled={busy} onClick={() => run(toggle)}>
         {saved ? "Hapus dari favorit" : "Simpan ke favorit"}
       </Button>
+      <Button variant="secondary" disabled={busy} onClick={() => run(showOnHome)}>
+        Pakai di Beranda
+      </Button>
       {error && (
-        <p role="alert" className="mt-2 text-sm text-red-700">
+        <p role="alert" className="text-sm text-red-700">
           {error}
         </p>
       )}
