@@ -15,7 +15,7 @@ export const NAV_ITEMS: { href: string; label: string; Icon: typeof HomeIcon }[]
 export function BottomNav({ activeHref }: { activeHref: string | undefined }) {
   return (
     <nav
-      className="lg:hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 rounded-full border border-foreground/10 bg-white px-2 py-2 shadow-lg"
+      className="lg:hidden print:hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 rounded-full border border-foreground/10 bg-white px-2 py-2 shadow-lg"
       aria-label="Navigasi utama"
     >
       {NAV_ITEMS.map(({ href, label, Icon }) => {

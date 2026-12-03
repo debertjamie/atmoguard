@@ -13,7 +13,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex flex-1 flex-col lg:flex-row">
       {/* Sidebar desktop */}
-      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-60 lg:shrink-0 lg:flex-col border-r border-foreground/10 bg-white">
+      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-60 lg:shrink-0 lg:flex-col border-r border-foreground/10 bg-white print:hidden!">
         <div className="flex items-center px-5 py-5 border-b border-foreground/10">
           <Logo size={26} />
         </div>

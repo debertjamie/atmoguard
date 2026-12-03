@@ -1,10 +1,11 @@
 "use client";
 
 import type { NotificationPrefs, Profile } from "@atmoguard/shared";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button, Skeleton, StateMessage, Switch } from "@/components/ui";
-import { LogoutIcon } from "@/components/icons";
+import { ChevronRightIcon, LogoutIcon } from "@/components/icons";
 import { useActiveLocation } from "@/lib/activeLocation";
 import { api, errorMessage } from "@/lib/api";
 import { HEALTH_CONDITIONS, THRESHOLD_OPTIONS } from "@/lib/data";
@@ -98,6 +99,13 @@ export function ProfilePage() {
       <Section title="Profil Kesehatan">
         <Row label="Kondisi" value={conditionLabels.join(", ")} />
         <Row label="Batas peringatan" value={thresholdLabel} />
+        <Link href="/laporan" className="flex items-center gap-3 py-3.5 hover:bg-foreground/5 active:bg-foreground/10">
+          <span className="flex-1">
+            <span className="block font-bold">Laporan mingguan</span>
+            <span className="block text-slate">Ringkasan udara untuk dibawa ke dokter</span>
+          </span>
+          <ChevronRightIcon className="h-5 w-5 shrink-0 text-slate" aria-hidden="true" />
+        </Link>
       </Section>
 
       {/* Preferensi notifikasi */}
