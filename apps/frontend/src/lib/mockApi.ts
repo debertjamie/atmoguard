@@ -223,6 +223,23 @@ function favorite(locationId: number): Favorite {
 
 const id = (args: Args, key: string) => Number(args.params?.[key]);
 
+/** Satu sekolah untuk setiap status: /sekolah/1 sampai /sekolah/3. */
+const SCHOOLS = [
+  fixtures.fixtureSchoolStatus,
+  {
+    schoolName: "SDN 2 Bogor",
+    status: "boleh",
+    reason: "Udara diperkirakan baik sampai jam pulang. Olahraga di lapangan bisa seperti biasa.",
+    aqi: 42,
+  },
+  {
+    schoolName: "SMPN 3 Pekanbaru",
+    status: "pindah_ke_dalam",
+    reason: "Udara diperkirakan tidak sehat selama jam sekolah. Olahraga dan upacara dilakukan di dalam ruangan.",
+    aqi: 165,
+  },
+];
+
 type Handler = (args: Args) => unknown;
 
 const handlers: Record<EndpointName, Handler> = {
@@ -351,7 +368,12 @@ const handlers: Record<EndpointName, Handler> = {
     return fixtures.fixturePersonalThreshold;
   },
 
-  schoolStatus: (args) => ({ ...fixtures.fixtureSchoolStatus, schoolId: id(args, "id") }),
+  schoolStatus: (args) => {
+    const school = SCHOOLS[id(args, "id") - 1];
+    if (!school) throw new ApiRequestError(404, "NOT_FOUND", "Sekolah tidak ditemukan");
+    const slot = (new Date().getUTCHours() + 7) % 24 < 11 ? "pagi" : "siang"; // WIB
+    return { ...school, schoolId: id(args, "id"), forDate: wibDate(Date.now()), slot };
+  },
 
   pushSubscriptions: ({ body }) => {
     requireUser();
