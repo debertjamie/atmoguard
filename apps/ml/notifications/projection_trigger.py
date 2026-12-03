@@ -1,39 +1,46 @@
+import logging
 import os
 import sys
 
 import joblib
 import pandas as pd
 
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+ML_DIR = os.path.dirname(CURRENT_DIR)
+if ML_DIR not in sys.path:
+    sys.path.insert(0, ML_DIR)
 
-try:
-    from air_quality import (
-        calculate_ispu,
-        fetch_and_clean_air_quality,
-        get_user_location,
-    )
-except ImportError:
-    from apps.ml.air_quality import (
-        calculate_ispu,
-        fetch_and_clean_air_quality,
-        get_user_location,
-    )
+from air_quality import calculate_ispu, fetch_and_clean_air_quality, get_user_location
+
+logger = logging.getLogger(__name__)
+
+MODEL_PATH = os.path.join(CURRENT_DIR, "mlr_aqi_model.pkl")
+_LOADED_MODEL = joblib.load(MODEL_PATH) if os.path.exists(MODEL_PATH) else None
+
+
+def is_model_loaded() -> bool:
+    """Mengecek apakah model MLR sudah dimuat di memori."""
+    return _LOADED_MODEL is not None
 
 
 def predict_and_trigger(
-    lat: float, lon: float, forecast_hours: int = 3, threshold_aqi: int = 100
+    lat: float,
+    lon: float,
+    forecast_hours: int = 3,
+    threshold_aqi: int = 100,
+    current_data: pd.Series | dict | None = None,
 ) -> dict | None:
-    model_path = os.path.join(os.path.dirname(__file__), "mlr_aqi_model.pkl")
-
-    if not os.path.exists(model_path):
-        print("⚠️ Model MLR belum ditemukan! Jalankan 'train_mlr.py' terlebih dahulu.")
+    if _LOADED_MODEL is None:
+        logger.warning(
+            "Model MLR belum ditemukan di %s. Jalankan 'train_mlr.py' terlebih dahulu.",
+            MODEL_PATH,
+        )
         return None
 
-    model = joblib.load(model_path)
-
-    current_data = fetch_and_clean_air_quality(lat, lon)
     if current_data is None:
-        print("Gagal mengambil data real-time.")
+        current_data = fetch_and_clean_air_quality(lat, lon)
+    if current_data is None:
+        logger.error("Gagal mengambil data real-time untuk prediksi MLR.")
         return None
 
     input_data = pd.DataFrame(
@@ -49,7 +56,7 @@ def predict_and_trigger(
     )
 
     current_aqi = int(current_data["AQI_US"])
-    projected_aqi = max(0, round(model.predict(input_data)[0]))
+    projected_aqi = max(0, round(_LOADED_MODEL.predict(input_data)[0]))
     delta = round((projected_aqi - current_aqi) / forecast_hours, 2)
 
     ispu_info = calculate_ispu(
@@ -58,7 +65,6 @@ def predict_and_trigger(
         current_data["O3 (µg/m³)"],
     )
 
-    # Logika Trigger Notifikasi (siap dipakai evaluate-alerts)
     triggered = False
     alert_type = "NONE"
     message = "Kondisi udara stabil. Tidak ada notifikasi yang dipicu."
@@ -72,15 +78,14 @@ def predict_and_trigger(
         alert_type = "ALERT_RAPID_SPIKE"
         message = f"Terdeteksi lonjakan cepat (+{delta} poin/jam)!"
 
-    print("\n=== HASIL PREDIKSI REAL-TIME (MLR) ===")
-    print(f"AQI Saat Ini                  : {current_aqi}")
-    print(
-        f"ISPU Saat Ini                 : {ispu_info['ISPU']} ({ispu_info['Kategori_ISPU']})"
+    logger.info(
+        "MLR Prediction | Current AQI: %s | Projected (+%sh): %s | Delta: %s | Triggered: %s",
+        current_aqi,
+        forecast_hours,
+        projected_aqi,
+        delta,
+        triggered,
     )
-    print(f"Proyeksi {forecast_hours} Jam Ke Depan      : {projected_aqi}")
-    print(f"Laju Perubahan (Delta/Jam)    : {delta:+} poin/jam")
-    print("--------------------------------------")
-    print(f"{'🔔' if triggered else '✅'} {message}")
 
     return {
         "current_aqi": current_aqi,
@@ -96,5 +101,18 @@ def predict_and_trigger(
 
 
 if __name__ == "__main__":
-    lat, lon = get_user_location()
-    predict_and_trigger(lat, lon, forecast_hours=3, threshold_aqi=100)
+    logging.basicConfig(level=logging.INFO)
+    lat_val, lon_val = get_user_location()
+    result = predict_and_trigger(lat_val, lon_val, forecast_hours=3, threshold_aqi=100)
+    if result:
+        print("\n=== HASIL PREDIKSI REAL-TIME (MLR) ===")
+        print(f"AQI Saat Ini                  : {result['current_aqi']}")
+        print(
+            f"ISPU Saat Ini                 : {result['current_ispu']} ({result['ispu_category']})"
+        )
+        print(
+            f"Proyeksi {result['forecast_hours']} Jam Ke Depan      : {result['projected_aqi']}"
+        )
+        print(f"Laju Perubahan (Delta/Jam)    : {result['delta_per_hour']:+} poin/jam")
+        print("--------------------------------------")
+        print(f"{'🔔' if result['triggered'] else '✅'} {result['message']}")

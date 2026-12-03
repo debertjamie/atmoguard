@@ -1,138 +1,69 @@
-try:
-    from air_quality import (
-        calculate_ispu,
-        fetch_and_clean_air_quality,
-        get_coordinates_by_city,
-        get_user_location,
-    )
-except ImportError:
-    from apps.ml.air_quality import (
-        calculate_ispu,
-        fetch_and_clean_air_quality,
-        get_coordinates_by_city,
-        get_user_location,
-    )
+import logging
+
+import pandas as pd
+
+logger = logging.getLogger(__name__)
 
 
 def get_health_recommendation(aqi: int, ispu: int | None = None) -> dict:
-    """
-    Aturan baseline (fallback) rekomendasi aktivitas dan kesehatan
-    berdasarkan standar US AQI (serta menyertakan referensi nilai ISPU jika tersedia).
-    """
-    if aqi <= 50:
-        category = "Baik (Good)"
-        color = "Hijau"
-        rec = {
-            "category": category,
-            "color": color,
-            "outdoor_activity": "Sangat aman untuk berolahraga dan beraktivitas di luar ruangan.",
-            "mask": "Tidak perlu menggunakan masker.",
-            "health_advice": "Nikmati udara segar dan ventilasi rumah/ruangan bisa dibuka.",
-        }
-    elif aqi <= 100:
-        category = "Sedang (Moderate)"
-        color = "Kuning"
-        rec = {
-            "category": category,
-            "color": color,
-            "outdoor_activity": "Masih aman untuk beraktivitas di luar ruangan.",
-            "mask": "Disarankan bagi kelompok sensitif (asma, lansia, anak-anak).",
-            "health_advice": "Kelompok sensitif sebaiknya mengurangi aktivitas luar berdurasi lama.",
-        }
-    elif aqi <= 150:
-        category = "Tidak Sehat bagi Kelompok Sensitif"
-        color = "Jingga/Orange"
-        rec = {
-            "category": category,
-            "color": color,
-            "outdoor_activity": "Kurangi aktivitas fisik berat atau olahraga di luar ruangan.",
-            "mask": "Gunakan masker (N95/KN95) jika harus beraktivitas di luar.",
-            "health_advice": "Gunakan air purifier di dalam ruangan jika tersedia dan tutup jendela.",
-        }
-    elif aqi <= 200:
-        category = "Tidak Sehat (Unhealthy)"
-        color = "Merah"
-        rec = {
-            "category": category,
-            "color": color,
-            "outdoor_activity": "Hindari olahraga atau aktivitas outdoor berat.",
-            "mask": "Wajib menggunakan masker saat berada di luar ruangan.",
-            "health_advice": "Kelompok sensitif disarankan tetap berada di dalam ruangan.",
-        }
-    elif aqi <= 300:
-        category = "Sangat Tidak Sehat (Very Unhealthy)"
-        color = "Ungu"
-        rec = {
-            "category": category,
-            "color": color,
-            "outdoor_activity": "Hindari semua aktivitas di luar ruangan.",
-            "mask": "Wajib masker berkualitas tinggi jika terpaksa keluar.",
-            "health_advice": "Jalankan air purifier dan hindari membuka pintu/jendela.",
-        }
-    else:
-        category = "Berbahaya (Hazardous)"
-        color = "Cokelat/Maroon"
-        rec = {
-            "category": category,
-            "color": color,
-            "outdoor_activity": "Dilarang beraktivitas di luar ruangan (Bahaya Kesehatan).",
-            "mask": "Wajib masker medis/N95 di dalam ruangan jika sirkulasi buruk.",
-            "health_advice": "Semua populasi berisiko mengalami dampak kesehatan serius.",
-        }
+    """Memberikan rekomendasi kesehatan berbasis aturan baseline."""
+    effective_index = max(aqi, ispu) if ispu is not None else aqi
 
-    # Tambahkan metadata standar untuk konsistensi skema JSON API / fallback LLM
-    rec["source"] = "baseline_rules"
-    rec["us_aqi"] = int(aqi)
-    if ispu is not None:
-        rec["ispu"] = int(ispu)
-
-    return rec
-
-
-if __name__ == "__main__":
-    print("=" * 50)
-    print("   SISTEM REKOMENDASI KESEHATAN BERDASARKAN AQI")
-    print("=" * 50)
-    print("1. Gunakan lokasi saat ini (IP)")
-    print("2. Cari berdasarkan nama daerah/kota")
-
-    pilihan = input("\nMasukkan pilihan (1 atau 2): ").strip()
-
-    if pilihan == "1":
-        LAT, LON = get_user_location()
-    elif pilihan == "2":
-        kota = input("Masukkan nama daerah/kota: ").strip()
-        LAT, LON = get_coordinates_by_city(kota)
-    else:
-        print("Pilihan tidak valid. Menggunakan lokasi default Jakarta.")
-        LAT, LON = -6.2088, 106.8456
-
-    data_aqi = fetch_and_clean_air_quality(latitude=LAT, longitude=LON)
-
-    if data_aqi is not None:
-        val_aqi = int(data_aqi["AQI_US"])
-        val_ispu = int(data_aqi["ISPU"]) if "ISPU" in data_aqi else None
-        ispu_info = calculate_ispu(
-            data_aqi["PM2.5 (µg/m³)"],
-            data_aqi["PM10 (µg/m³)"],
-            data_aqi["O3 (µg/m³)"],
+    if effective_index <= 50:
+        level = "baik"
+        outdoor = "Aman untuk semua aktivitas luar ruangan."
+        mask = "Tidak diperlukan masker."
+        advice = "Nikmati udara segar dan tetap jaga hidrasi."
+    elif effective_index <= 100:
+        level = "sedang"
+        outdoor = "Aktivitas luar ruangan dapat dilakukan seperti biasa."
+        mask = "Opsional bagi individu yang sangat sensitif."
+        advice = "Kelompok sensitif sebaiknya memantau gejala pernapasan jika beraktivitas lama di luar."
+    elif effective_index <= 150:
+        level = "tidak_sehat_sensitif"
+        outdoor = "Kurangi aktivitas fisik berat yang berkepanjangan di luar ruangan."
+        mask = "Disarankan memakai masker KF94/KN95 untuk kelompok sensitif."
+        advice = "Penderita asma, anak-anak, dan lansia disarankan lebih sering beristirahat di dalam ruangan."
+    elif effective_index <= 200:
+        level = "tidak_sehat"
+        outdoor = (
+            "Hindari aktivitas fisik berat di luar ruangan; pindahkan ke dalam ruangan."
         )
+        mask = "Wajib gunakan masker N95/KN95 saat berada di luar."
+        advice = "Tutup jendela rumah dan gunakan air purifier jika tersedia."
+    elif effective_index <= 300:
+        level = "sangat_tidak_sehat"
+        outdoor = "Hindari semua aktivitas di luar ruangan."
+        mask = "Gunakan masker N95/KN95 secara ketat apabila terpaksa keluar."
+        advice = "Tetap berada di dalam ruangan dengan sirkulasi udara tersaring."
+    else:
+        level = "berbahaya"
+        outdoor = "Dilarang beraktivitas di luar ruangan (darurat kualitas udara)."
+        mask = "Gunakan respirator N95/P100 jika harus keluar dalam keadaan darurat."
+        advice = "Segera cari ruangan tertutup dengan filtrasi udara HEPA dan pantau arahan otoritas kesehatan."
 
-        rekomendasi = get_health_recommendation(val_aqi, ispu=val_ispu)
+    return {
+        "source": "baseline_rules",
+        "risk_level": level,
+        "us_aqi": aqi,
+        "ispu": ispu,
+        "outdoor_activity": outdoor,
+        "mask": mask,
+        "health_advice": advice,
+    }
 
-        print("\n" + "=" * 50)
-        print("           HASIL KUALITAS UDARA & REKOMENDASI")
-        print("=" * 50)
-        print(f"Waktu          : {data_aqi['Waktu']}")
-        print(f"AQI US         : {val_aqi} ({rekomendasi['category']})")
-        print(
-            f"ISPU           : {ispu_info['ISPU']} ({ispu_info['Kategori_ISPU']} - Kritis: {ispu_info['Parameter_Kritis']})"
-        )
-        print(f"PM2.5          : {data_aqi['PM2.5 (µg/m³)']} µg/m³")
-        print(f"PM10           : {data_aqi['PM10 (µg/m³)']} µg/m³")
-        print("-" * 50)
-        print("REKOMENDASI AKTIVITAS:")
-        print(f"• Aktivitas Luar   : {rekomendasi['outdoor_activity']}")
-        print(f"• Penggunaan Masker: {rekomendasi['mask']}")
-        print(f"• Saran Kesehatan  : {rekomendasi['health_advice']}")
-        print("=" * 50)
+
+def generate_recommendation_from_record(
+    data_aqi: pd.Series | dict | None,
+) -> dict | None:
+    """Membangun rekomendasi dari satu baris record hasil fetch_and_clean_air_quality."""
+    if data_aqi is None:
+        return None
+
+    val_aqi = int(data_aqi["AQI_US"])
+    val_ispu = (
+        int(data_aqi["ISPU"])
+        if "ISPU" in data_aqi and pd.notna(data_aqi["ISPU"])
+        else None
+    )
+    return get_health_recommendation(aqi=val_aqi, ispu=val_ispu)

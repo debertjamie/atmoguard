@@ -1,6 +1,8 @@
 import os
 import sys
+from unittest.mock import MagicMock, patch
 
+import pandas as pd
 from fastapi.testclient import TestClient
 
 ML_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -14,35 +16,34 @@ from recommendations import get_health_recommendation
 client = TestClient(app)
 
 
-def test_sub_ispu_calculation():
-    # Konsentrasi batas bawah dan atas kategori Baik PM2.5 (0 - 15.5 µg/m³ -> ISPU 0 - 50)
+def test_sub_ispu_calculation_and_breakpoint_gap():
     assert calculate_sub_ispu("pm2_5", 0.0) == 0
     assert calculate_sub_ispu("pm2_5", 15.5) == 50
-    # Konsentrasi negatif atau None harus kembali 0
+    assert calculate_sub_ispu("pm2_5", 15.55) == 50
     assert calculate_sub_ispu("pm2_5", -5.0) == 0
     assert calculate_sub_ispu("pm2_5", None) == 0
 
 
 def test_overall_ispu_critical_parameter():
-    # PM2.5 tinggi (kategori Tidak Sehat), PM10 & O3 rendah
     result = calculate_ispu(pm2_5=80.0, pm10=30.0, o3=40.0)
     assert result["Parameter_Kritis"] == "PM2.5"
-    assert result["Kategori_ISPU"] == "Tidak Sehat"
+    assert result["Kategori_ISPU"] == "tidak_sehat"
     assert 101 <= result["ISPU"] <= 200
 
 
 def test_us_aqi_categories():
-    assert get_aqi_category(35) == "Baik (Good)"
-    assert get_aqi_category(85) == "Sedang (Moderate)"
-    assert get_aqi_category(125) == "Tidak Sehat bagi Kelompok Sensitif"
-    assert get_aqi_category(175) == "Tidak Sehat (Unhealthy)"
-    assert get_aqi_category(250) == "Sangat Tidak Sehat (Very Unhealthy)"
-    assert get_aqi_category(350) == "Berbahaya (Hazardous)"
+    assert get_aqi_category(35) == "baik"
+    assert get_aqi_category(85) == "sedang"
+    assert get_aqi_category(125) == "tidak_sehat_sensitif"
+    assert get_aqi_category(175) == "tidak_sehat"
+    assert get_aqi_category(250) == "sangat_tidak_sehat"
+    assert get_aqi_category(350) == "berbahaya"
 
 
 def test_baseline_health_recommendation_schema():
     rec = get_health_recommendation(aqi=160, ispu=140)
     assert rec["source"] == "baseline_rules"
+    assert rec["risk_level"] == "tidak_sehat"
     assert rec["us_aqi"] == 160
     assert rec["ispu"] == 140
     assert "outdoor_activity" in rec
@@ -56,3 +57,33 @@ def test_health_endpoint():
     data = response.json()
     assert data["status"] == "ok"
     assert data["service"] == "atmoguard-ml"
+
+
+@patch("air_quality.requests.get")
+def test_predict_endpoint_mocked(mock_get):
+    now_hour = pd.Timestamp.now(tz="UTC").floor("h").strftime("%Y-%m-%dT%H:%M")
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = {
+        "hourly": {
+            "time": [now_hour],
+            "pm2_5": [25.0],
+            "pm10": [40.0],
+            "carbon_dioxide": [420.0],
+            "ozone": [60.0],
+            "us_aqi": [78],
+        }
+    }
+    mock_get.return_value = mock_response
+
+    response = client.post(
+        "/predict", json={"latitude": -6.2088, "longitude": 106.8456}
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["current"]["us_aqi"] == 78
+    assert data["current"]["us_aqi_category"] == "sedang"
+    assert data["current"]["ispu_category"] == "sedang"
+    assert data["recommendation"]["risk_level"] == "sedang"
+    assert data["projection"] is not None
+    assert mock_get.call_count == 1

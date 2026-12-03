@@ -1,5 +1,6 @@
 import os
 import sys
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
@@ -14,7 +15,7 @@ from air_quality import (
     get_aqi_category,
     get_coordinates_by_city,
 )
-from notifications.projection_trigger import predict_and_trigger
+from notifications.projection_trigger import is_model_loaded, predict_and_trigger
 from recommendations import get_health_recommendation
 
 app = FastAPI(
@@ -31,8 +32,8 @@ class PredictRequest(BaseModel):
         default=None,
         description="Nama kota (opsional jika latitude & longitude tidak diisi)",
     )
-    forecast_hours: int = Field(
-        default=3, ge=1, le=24, description="Horizon prediksi dalam jam"
+    forecast_hours: Literal[3] = Field(
+        default=3, description="Horizon prediksi dalam jam (saat ini mendukung +3 jam)"
     )
     threshold_aqi: int = Field(
         default=100, ge=0, le=500, description="Ambang batas trigger notifikasi AQI"
@@ -42,23 +43,21 @@ class PredictRequest(BaseModel):
 @app.get("/health")
 def health_check():
     """Endpoint pengecekan status layanan dan ketersediaan model MLR."""
-    model_path = os.path.join(CURRENT_DIR, "notifications", "mlr_aqi_model.pkl")
     return {
         "status": "ok",
         "service": "atmoguard-ml",
-        "model_loaded": os.path.exists(model_path),
+        "model_loaded": is_model_loaded(),
     }
 
 
 @app.post("/predict")
 def predict_air_quality(req: PredictRequest):
-    """Mengambil kondisi kualitas udara terkini, proyeksi N jam ke depan, dan rekomendasi baseline."""
+    """Mengambil kondisi kualitas udara terkini, proyeksi +3 jam ke depan, dan rekomendasi baseline."""
     if req.latitude is not None and req.longitude is not None:
         lat, lon = req.latitude, req.longitude
     elif req.city:
         lat, lon = get_coordinates_by_city(req.city)
     else:
-        # Default ke Jakarta jika koordinat maupun nama kota tidak dikirim
         lat, lon = -6.2088, 106.8456
 
     current_data = fetch_and_clean_air_quality(latitude=lat, longitude=lon)
@@ -80,6 +79,7 @@ def predict_air_quality(req: PredictRequest):
         lon=lon,
         forecast_hours=req.forecast_hours,
         threshold_aqi=req.threshold_aqi,
+        current_data=current_data,
     )
 
     recommendation = get_health_recommendation(
@@ -89,7 +89,7 @@ def predict_air_quality(req: PredictRequest):
 
     return {
         "location": {"latitude": lat, "longitude": lon, "city": req.city},
-        "timestamp": str(current_data["Waktu"]),
+        "timestamp": current_data["Waktu"].isoformat(),
         "current": {
             "us_aqi": current_aqi,
             "us_aqi_category": get_aqi_category(current_aqi),
