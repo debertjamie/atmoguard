@@ -2,7 +2,7 @@
 
 import { ispuInfo, type PollutantKey } from "@atmoguard/shared";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import {
   ChevronRightIcon,
   DropletIcon,
@@ -238,8 +238,17 @@ function CityButton({
   onClick: () => void;
   children: ReactNode;
 }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  // Hanya saat pertama tampil, supaya daftar tidak bergeser ketika kotanya diklik.
+  useEffect(() => {
+    const el = ref.current;
+    const list = el?.parentElement;
+    if (selected && el && list) list.scrollLeft = el.offsetLeft - (list.clientWidth - el.offsetWidth) / 2;
+  }, []);
+
   return (
     <button
+      ref={ref}
       type="button"
       onClick={onClick}
       aria-pressed={selected}
