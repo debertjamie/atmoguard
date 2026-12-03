@@ -3,6 +3,7 @@ import sys
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
+from haze_eta import estimate_haze_eta
 from pydantic import BaseModel, Field
 
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -106,3 +107,32 @@ def predict_air_quality(req: PredictRequest):
         "projection": projection,
         "recommendation": recommendation,
     }
+
+
+class HazeEtaRequest(BaseModel):
+    target_latitude: float = Field(..., description="Lintang lokasi pengguna")
+    target_longitude: float = Field(..., description="Bujur lokasi pengguna")
+    source_latitude: float = Field(..., description="Lintang titik sumber asap/hotspot")
+    source_longitude: float = Field(..., description="Bujur titik sumber asap/hotspot")
+    wind_speed_kmh: float | None = Field(
+        default=None, description="Opsional: kecepatan angin manual (km/jam)"
+    )
+    wind_direction_deg: float | None = Field(
+        default=None, description="Opsional: arah datang angin (0-360 deg)"
+    )
+
+
+@app.post("/haze-eta")
+def get_haze_eta(req: HazeEtaRequest):
+    """Menghitung estimasi waktu kedatangan asap dari titik sumber ke lokasi pengguna."""
+    result = estimate_haze_eta(
+        target_lat=req.target_latitude,
+        target_lon=req.target_longitude,
+        source_lat=req.source_latitude,
+        source_lon=req.source_longitude,
+        wind_speed_kmh=req.wind_speed_kmh,
+        wind_direction_deg=req.wind_direction_deg,
+    )
+    if result["status"] == "ERROR":
+        raise HTTPException(status_code=502, detail=result["message"])
+    return result

@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pandas as pd
 from fastapi.testclient import TestClient
+from haze_eta import backtest_haze_eta, estimate_haze_eta
 
 ML_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ML_DIR not in sys.path:
@@ -107,4 +108,76 @@ def test_predict_endpoint_mocked(mock_get):
     assert data["current"]["ispu_category"] == "sedang"
     assert data["recommendation"]["risk_level"] == "sedang"
     assert data["projection"] is not None
+    assert mock_get.call_count == 1
+
+
+def test_haze_eta_approaching():
+    res = estimate_haze_eta(
+        target_lat=-6.2088,
+        target_lon=106.8456,
+        source_lat=-5.2088,
+        source_lon=106.8456,
+        wind_speed_kmh=20.0,
+        wind_direction_deg=0.0,
+    )
+    assert res["status"] == "APPROACHING"
+    assert 5.4 <= res["eta_hours"] <= 5.7
+    assert res["confidence"] > 0.7
+
+
+def test_haze_eta_not_approaching():
+    res = estimate_haze_eta(
+        target_lat=-6.2088,
+        target_lon=106.8456,
+        source_lat=-5.2088,
+        source_lon=106.8456,
+        wind_speed_kmh=20.0,
+        wind_direction_deg=180.0,
+    )
+    assert res["status"] == "NOT_APPROACHING"
+    assert res["eta_hours"] is None
+
+
+def test_haze_eta_backtest():
+    events = [
+        {
+            "target_lat": -6.2088,
+            "target_lon": 106.8456,
+            "source_lat": -5.2088,
+            "source_lon": 106.8456,
+            "wind_speed_kmh": 20.0,
+            "wind_direction_deg": 0.0,
+            "actual_eta_hours": 5.5,
+        }
+    ]
+    report = backtest_haze_eta(events)
+    assert report["detected_approaching"] == 1
+    assert report["mae_hours"] < 0.2
+
+
+@patch("haze_eta.requests.get")
+def test_haze_eta_endpoint_mocked(mock_get):
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = {
+        "current": {
+            "wind_speed_10m": 20.0,
+            "wind_direction_10m": 0.0,
+        }
+    }
+    mock_get.return_value = mock_response
+
+    response = client.post(
+        "/haze-eta",
+        json={
+            "target_latitude": -6.2088,
+            "target_longitude": 106.8456,
+            "source_latitude": -5.2088,
+            "source_longitude": 106.8456,
+        },
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "APPROACHING"
+    assert data["eta_hours"] is not None
     assert mock_get.call_count == 1
