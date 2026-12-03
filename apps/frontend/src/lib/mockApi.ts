@@ -153,6 +153,7 @@ const STORE_KEY = "atmoguard.mock.user";
 interface MockUser {
   profile: Profile;
   favoriteIds: number[];
+  checkins?: number;
 }
 
 function readUser(): MockUser | null {
@@ -334,7 +335,8 @@ const handlers: Record<EndpointName, Handler> = {
   plan: (args) => plan(id(args, "locationId")),
 
   createCheckin: ({ body }) => {
-    requireUser();
+    const user = requireUser();
+    writeUser({ ...user, checkins: (user.checkins ?? 0) + 1 });
     const input = body as { locationId: number; symptoms: string[]; inhalerUsed?: boolean };
     return {
       id: Date.now() % 1_000_000,
@@ -347,8 +349,7 @@ const handlers: Record<EndpointName, Handler> = {
   },
 
   personalThreshold: () => {
-    requireUser();
-    return fixtures.fixturePersonalThreshold;
+    return { ...fixtures.fixturePersonalThreshold, nSamples: requireUser().checkins ?? 0 };
   },
 
   schoolStatus: (args) => ({ ...fixtures.fixtureSchoolStatus, schoolId: id(args, "id") }),

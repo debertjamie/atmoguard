@@ -1,6 +1,6 @@
 "use client";
 
-import { ispuInfo, type Location, type PollutantKey } from "@atmoguard/shared";
+import { ispuInfo, type PollutantKey } from "@atmoguard/shared";
 import Link from "next/link";
 import {
   ChevronRightIcon,
@@ -12,7 +12,7 @@ import {
 } from "@/components/icons";
 import { MegaMendung } from "@/components/MegaMendung";
 import { Skeleton, StateMessage } from "@/components/ui";
-import { useActiveLocation } from "@/lib/activeLocation";
+import { uniqueLocations, useActiveLocation } from "@/lib/activeLocation";
 import { errorMessage } from "@/lib/api";
 import { aqiColor, aqiInfo } from "@/lib/aqi";
 import { formatCalendarDay, formatRelative, greeting, wibDate } from "@/lib/format";
@@ -127,16 +127,10 @@ export function HomePage() {
       </section>
 
       <div id="detail" className="mx-auto w-full max-w-2xl xl:max-w-5xl space-y-10 px-5 py-10 sm:px-6 lg:px-8">
-        <Link
-          href="/rencana"
-          className="flex items-center gap-3 border-y border-foreground/15 py-4 transition-colors hover:bg-foreground/5 active:bg-foreground/10"
-        >
-          <span className="flex-1">
-            <span className="block text-lg font-bold">Rencana hari ini</span>
-            <span className="block text-base text-slate">Lihat jam yang aman untuk beraktivitas</span>
-          </span>
-          <ChevronRightIcon className="h-5 w-5 shrink-0 text-slate" aria-hidden="true" />
-        </Link>
+        <nav aria-label="Harianmu" className="divide-y divide-foreground/15 border-y border-foreground/15">
+          <DailyLink href="/rencana" title="Rencana hari ini" body="Lihat jam yang aman untuk beraktivitas" />
+          <DailyLink href="/gejala" title="Catat gejala" body="Apa yang kamu rasakan hari ini?" />
+        </nav>
 
         <section>
           <h2 className="text-xl font-bold">Tujuh hari terakhir</h2>
@@ -238,11 +232,17 @@ function Tip({ icon, title, body }: { icon: keyof typeof TIP_ICON; title: string
   );
 }
 
-function uniqueLocations(list: (Location | undefined)[]): Location[] {
-  const seen = new Set<number>();
-  return list.filter((l): l is Location => {
-    if (!l || seen.has(l.id)) return false;
-    seen.add(l.id);
-    return true;
-  });
+function DailyLink({ href, title, body }: { href: string; title: string; body: string }) {
+  return (
+    <Link
+      href={href}
+      className="flex items-center gap-3 py-4 transition-colors hover:bg-foreground/5 active:bg-foreground/10"
+    >
+      <span className="flex-1">
+        <span className="block text-lg font-bold">{title}</span>
+        <span className="block text-base text-slate">{body}</span>
+      </span>
+      <ChevronRightIcon className="h-5 w-5 shrink-0 text-slate" aria-hidden="true" />
+    </Link>
+  );
 }

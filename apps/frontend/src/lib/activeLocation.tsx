@@ -1,5 +1,6 @@
 "use client";
 
+import type { Location } from "@atmoguard/shared";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useApi } from "./useApi";
 
@@ -72,4 +73,14 @@ export function useActiveLocation(): ActiveLocation {
   const ctx = useContext(ActiveLocationContext);
   if (!ctx) throw new Error("useActiveLocation harus dipakai di dalam ActiveLocationProvider");
   return ctx;
+}
+
+/** Membuang lokasi kosong dan ganda tanpa mengubah urutan. */
+export function uniqueLocations(list: (Location | undefined)[]): Location[] {
+  const seen = new Set<number>();
+  return list.filter((l): l is Location => {
+    if (!l || seen.has(l.id)) return false;
+    seen.add(l.id);
+    return true;
+  });
 }
