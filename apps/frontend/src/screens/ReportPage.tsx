@@ -30,7 +30,7 @@ export function ReportPage() {
   const worst = points.reduce((a, b) => (b.aqi > a.aqi ? b : a), points[0]!);
 
   return (
-    <div className="mx-auto w-full max-w-2xl px-5 pb-10 pt-8 sm:px-6 lg:px-8 print:p-0">
+    <div className="mx-auto w-full max-w-2xl px-5 pb-10 pt-12 sm:px-6 lg:px-8 print:px-0 print:pb-0 print:pt-8">
       <Link
         href="/profil"
         className="inline-flex min-h-11 items-center gap-2 font-semibold text-slate hover:text-foreground print:hidden"
