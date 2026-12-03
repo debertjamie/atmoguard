@@ -1,5 +1,6 @@
 "use client";
 
+import { ProfileSchema } from "@atmoguard/shared";
 import { useState, type SubmitEvent } from "react";
 import { LogoMark } from "@/components/Logo";
 import { Button, Field } from "@/components/ui";
@@ -83,6 +84,7 @@ export function AuthScreen({
             value={name}
             onChange={(e) => setName(e.target.value)}
             autoComplete="name"
+          maxLength={80}
             required
           />
         )}
@@ -91,7 +93,12 @@ export function AuthScreen({
           type="email"
           placeholder="kamu@contoh.com"
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            // Browser menerima "nama@x", kontrak API tidak.
+            const valid = ProfileSchema.shape.email.safeParse(e.target.value).success;
+            e.target.setCustomValidity(valid ? "" : "Tulis email lengkap, contohnya kamu@contoh.com");
+          }}
           autoComplete="email"
           required
         />
@@ -103,6 +110,7 @@ export function AuthScreen({
           onChange={(e) => setPassword(e.target.value)}
           autoComplete={isRegister ? "new-password" : "current-password"}
           hint={isRegister ? "Minimal 8 karakter" : undefined}
+          minLength={isRegister ? 8 : undefined}
           required
         />
 

@@ -7,6 +7,7 @@ import {
   categoryForAqi,
   categoryForIspu,
   fixtures,
+  ProfileSchema,
   type AqiReading,
   type EndpointName,
   type Favorite,
@@ -157,7 +158,10 @@ interface MockUser {
 function readUser(): MockUser | null {
   try {
     const raw = localStorage.getItem(STORE_KEY);
-    return raw ? (JSON.parse(raw) as MockUser) : null;
+    if (!raw) return null;
+    const user = JSON.parse(raw) as MockUser;
+    ProfileSchema.parse(user.profile); // Data lama yang tidak valid dianggap belum masuk.
+    return user;
   } catch {
     return null;
   }
