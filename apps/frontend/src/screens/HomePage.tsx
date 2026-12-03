@@ -1,23 +1,22 @@
 "use client";
 
-import { ispuInfo, type Location, type PollutantKey } from "@atmoguard/shared";
+import { ispuInfo, type AqiCategory, type Location, type PollutantKey } from "@atmoguard/shared";
 import Link from "next/link";
 import { useEffect } from "react";
-import { AqiGauge } from "@/components/AqiGauge";
-import { Card, Skeleton, StateMessage } from "@/components/ui";
 import {
   ChevronRightIcon,
   DropletIcon,
   LeafIcon,
-  MapPinIcon,
   MaskIcon,
   SunriseIcon,
   WindIcon,
 } from "@/components/icons";
+import { MegaMendung } from "@/components/MegaMendung";
+import { Skeleton, StateMessage } from "@/components/ui";
 import { useActiveLocation, useUserCoords } from "@/lib/activeLocation";
 import { errorMessage } from "@/lib/api";
 import { aqiColor, aqiInfo } from "@/lib/aqi";
-import { formatHour, formatRelative, greeting } from "@/lib/format";
+import { formatCalendarDay, formatRelative, greeting, wibDate } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { useApi } from "@/lib/useApi";
 
@@ -39,6 +38,14 @@ const POLLUTANTS: { key: PollutantKey; label: string; sub: string }[] = [
   { key: "co", label: "CO", sub: "Karbon monoksida" },
 ];
 
+const HEADLINE: Record<AqiCategory, string> = {
+  good: "Buka jendela, udaranya lagi enak.",
+  moderate: "Boleh keluar. Kalau gampang sesak, pelan-pelan saja.",
+  sensitive: "Punya asma? Olahraga di dalam dulu.",
+  unhealthy: "Tutup jendela, pakai masker kalau keluar.",
+  hazardous: "Tetap di dalam rumah.",
+};
+
 export function HomePage() {
   const { user } = useSession();
   const { locationId, setLocationId } = useActiveLocation();
@@ -53,200 +60,196 @@ export function HomePage() {
   const favorites = useApi("listFavorites", {});
   const idParams = locationId ? { params: { id: locationId } } : null;
   const current = useApi("locationAqi", idParams);
-  const history = useApi("aqiHistory", idParams && { ...idParams, query: { hours: 12 } });
+  const history = useApi("aqiHistory", idParams && { ...idParams, query: { hours: 168 } });
   const rec = useApi("recommendation", locationId ? { params: { locationId } } : null);
 
   const reading = current.data?.reading;
-  const chips = uniqueLocations([
+  const info = reading && aqiInfo(reading.aqi);
+  const locations = uniqueLocations([
     current.data?.location,
     ...(favorites.data?.favorites.map((f) => f.location) ?? []),
   ]);
-  const maxHourly = Math.max(1, ...(history.data?.points.map((p) => p.aqi) ?? []));
 
   return (
-    <div className="mx-auto w-full max-w-2xl px-5 pb-10 pt-12 sm:px-6 lg:px-8">
-      {/* Sapaan + lokasi */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="font-outfit text-sm font-medium text-slate">{greeting()},</p>
-          <h1 className="truncate font-outfit text-3xl font-black text-foreground">
-            {user?.displayName}
+    <>
+      {/* Langit: warna dan besar awan mengikuti AQI */}
+      <section className="sky relative overflow-hidden" data-category={info?.category}>
+        {reading && <MegaMendung aqi={reading.aqi} />}
+        <div className="relative mx-auto min-h-112 w-full max-w-5xl px-5 pb-42 pt-10 sm:px-6 lg:px-8">
+          <h1 className="truncate text-lg font-medium">
+            {greeting()}, {user?.displayName}
           </h1>
-        </div>
-        {current.data && (
-          <div className="mt-1 inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-white/8 px-3 py-1.5 text-xs font-medium text-foreground">
-            <MapPinIcon className="h-3.5 w-3.5 text-primary" />
-            {current.data.location.name}
-          </div>
-        )}
-      </div>
 
-      {/* Pemilih lokasi: lokasi aktif + favorit */}
-      {chips.length > 1 && (
-        <div className="scrollbar-hide -mx-5 mt-4 flex gap-2 overflow-x-auto px-5" role="group" aria-label="Pilih lokasi">
-          {chips.map((l) => {
-            const active = l.id === locationId;
-            const fav = favorites.data?.favorites.find((f) => f.location.id === l.id);
-            const chipAqi = active ? reading?.aqi : fav?.current?.aqi;
-            return (
-              <button
-                key={l.id}
-                type="button"
-                onClick={() => setLocationId(l.id)}
-                aria-pressed={active}
-                className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all ${
-                  active ? "text-foreground" : "border-white/12 text-slate"
-                }`}
-                style={
-                  active && chipAqi !== undefined
-                    ? { borderColor: aqiColor(chipAqi), backgroundColor: aqiInfo(chipAqi).tint }
-                    : undefined
-                }
-              >
-                {l.name}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* AQI utama */}
-      <div className="mt-6 flex flex-col items-center" key={locationId ?? "none"}>
-        {current.status === "error" || nearest.status === "error" ? (
-          <div className="w-full">
-            <StateMessage
-              tone="error"
-              title="Gagal memuat kualitas udara"
-              description={errorMessage(current.error ?? nearest.error)}
-              action={{ label: "Coba lagi", onClick: current.error ? current.reload : nearest.reload }}
-            />
-          </div>
-        ) : !reading ? (
-          <>
-            <Skeleton className="h-50 w-50 rounded-full" />
-            <Skeleton className="mt-4 h-10 w-64" />
-          </>
-        ) : (
-          <>
-            <div className="animate-fade-up">
-              <AqiGauge aqi={reading.aqi} />
+          {locations.length > 1 ? (
+            <div
+              className="scrollbar-hide -mx-5 mt-3 flex gap-2 overflow-x-auto px-5 py-1"
+              role="group"
+              aria-label="Pilih lokasi"
+            >
+              {locations.map((l) => (
+                <button
+                  key={l.id}
+                  type="button"
+                  onClick={() => setLocationId(l.id)}
+                  aria-pressed={l.id === locationId}
+                  className="min-h-11 shrink-0 cursor-pointer rounded-full border border-current px-4 text-base font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--sky-ink) aria-pressed:border-(--sky-ink) aria-pressed:bg-(--sky-ink) aria-pressed:text-(--sky)"
+                >
+                  {l.name}
+                </button>
+              ))}
             </div>
-            <p className="mt-4 max-w-xs text-center text-sm leading-relaxed text-slate">
-              {rec.data?.activity ?? aqiInfo(reading.aqi).advice}
-            </p>
-            {reading.ispu !== null && (
-              <p className="mt-2 text-xs text-slate">
-                ISPU <span className="font-semibold text-foreground">{reading.ispu}</span> ·{" "}
-                {ispuInfo(reading.ispu).label}
-              </p>
-            )}
-            <div className="mt-3 flex items-center gap-1.5 text-xs text-slate">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  reading.stale ? "bg-aqi-moderate" : "bg-aqi-good animate-live-pulse"
-                }`}
+          ) : (
+            locations[0] && <p className="mt-1 text-lg font-bold">{locations[0].name}</p>
+          )}
+
+          {current.status === "error" || nearest.status === "error" ? (
+            <div className="mt-6 max-w-md">
+              <StateMessage
+                tone="error"
+                title="Gagal memuat kualitas udara"
+                description={errorMessage(current.error ?? nearest.error)}
+                action={{ label: "Coba lagi", onClick: current.error ? current.reload : nearest.reload }}
               />
-              {reading.stale ? "Data lama" : "Langsung"} · Diperbarui {formatRelative(reading.observedAt)}
             </div>
-          </>
+          ) : !reading || !info ? (
+            <div className="mt-6" aria-busy="true">
+              <Skeleton className="h-28 w-44" />
+              <Skeleton className="mt-3 h-6 w-32" />
+            </div>
+          ) : (
+            <div className="mt-5">
+              <p className="flex items-end gap-2">
+                <span className="text-9xl font-bold leading-[0.8] tracking-tighter">{reading.aqi}</span>
+                <span className="text-base font-medium leading-none">US AQI</span>
+              </p>
+              <p className="mt-5 text-xl font-bold leading-tight">{info.label}</p>
+              <p className="mt-1 text-base">
+                {reading.ispu !== null && `ISPU ${reading.ispu} (${ispuInfo(reading.ispu).label}). `}
+                {reading.stale && "Data lama. "}
+                Diperbarui {formatRelative(reading.observedAt)}.
+              </p>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <div className="mx-auto grid w-full max-w-5xl gap-x-16 gap-y-10 px-5 py-8 sm:px-6 lg:grid-cols-2 lg:px-8 lg:py-12">
+        <div>
+          {info && (
+            <>
+              <h2 className="text-3xl font-bold leading-tight text-balance">{HEADLINE[info.category]}</h2>
+              <p className="mt-3 text-lg leading-relaxed text-slate">{rec.data?.activity ?? info.advice}</p>
+            </>
+          )}
+          <Link
+            href="/rencana"
+            className="mt-6 flex items-center gap-3 border-y border-white/15 py-4 transition-colors hover:bg-white/5 active:bg-white/10"
+          >
+            <span className="flex-1">
+              <span className="block text-lg font-bold">Rencana hari ini</span>
+              <span className="block text-base text-slate">Lihat jam yang aman untuk beraktivitas</span>
+            </span>
+            <ChevronRightIcon className="h-5 w-5 shrink-0 text-slate" aria-hidden="true" />
+          </Link>
+        </div>
+
+        <section>
+          <h2 className="text-xl font-bold">Tujuh hari terakhir</h2>
+          <p className="text-base text-slate">AQI tertinggi setiap hari</p>
+          {history.data ? (
+            <WeekBars points={history.data.points} />
+          ) : history.status === "error" ? (
+            <div className="mt-4">
+              <StateMessage
+                title="Riwayat belum bisa dimuat"
+                action={{ label: "Coba lagi", onClick: history.reload }}
+              />
+            </div>
+          ) : (
+            <Skeleton className="mt-4 h-44" />
+          )}
+        </section>
+
+        {rec.data && (
+          <section>
+            <h2 className="text-xl font-bold">Yang bisa kamu lakukan</h2>
+            <ul className="mt-2 divide-y divide-white/15">
+              {rec.data.mask && <Tip icon="mask" title="Masker" body={rec.data.mask} />}
+              {rec.data.tips.map((tip) => (
+                <Tip key={tip.title} icon={tip.icon} title={tip.title} body={tip.body} />
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {reading && (
+          <section>
+            <h2 className="text-xl font-bold">Isi udara sekarang</h2>
+            <dl className="mt-2 divide-y divide-white/15">
+              {POLLUTANTS.map((p) => {
+                const value = reading.pollutants[p.key];
+                return (
+                  <div key={p.key} className="flex items-baseline gap-3 py-3">
+                    <dt className="flex-1">
+                      <span className="font-bold">{p.label}</span>{" "}
+                      <span className="text-slate">{p.sub}</span>
+                    </dt>
+                    <dd className="font-bold tabular-nums">
+                      {value === null ? "Tidak ada data" : `${Math.round(value)} µg/m³`}
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+          </section>
         )}
       </div>
-
-      <Link
-        href="/rencana"
-        className="mt-8 flex items-center gap-3 border-y border-white/10 px-1 py-4 transition-colors hover:bg-white/6 active:bg-white/10"
-      >
-        <span className="flex-1">
-          <span className="block font-semibold text-foreground">Rencana hari ini</span>
-          <span className="block text-sm text-slate">Lihat jam yang aman untuk beraktivitas</span>
-        </span>
-        <ChevronRightIcon className="h-4 w-4 shrink-0 text-slate" aria-hidden="true" />
-      </Link>
-
-      {/* Polutan */}
-      {reading && (
-        <div className="mt-8">
-          <h2 className="mb-3 font-outfit text-lg font-bold text-foreground">Polutan</h2>
-          <div className="scrollbar-hide -mx-5 flex gap-3 overflow-x-auto px-5 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0">
-            {POLLUTANTS.map((p) => {
-              const value = reading.pollutants[p.key];
-              return (
-                <div key={p.key} className="glass w-32 shrink-0 rounded-2xl p-4 sm:w-auto">
-                  <p className="text-xs font-medium text-slate">{p.label}</p>
-                  <p className="mt-1 font-outfit text-2xl font-black text-foreground">
-                    {value === null ? "–" : Math.round(value)}
-                    {value !== null && <span className="ml-1 text-xs font-medium text-slate">µg/m³</span>}
-                  </p>
-                  <p className="mt-1 text-[10px] text-slate">{p.sub}</p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Grafik per jam */}
-      <Card className="mt-6">
-        <h2 className="font-outfit text-lg font-bold text-foreground">AQI 12 Jam Terakhir</h2>
-        {history.data ? (
-          <div className="mt-5 flex h-32 items-end justify-between gap-1">
-            {history.data.points.map((p) => (
-              <div key={p.at} className="flex flex-1 flex-col items-center gap-1.5">
-                <div className="flex h-full w-full items-end justify-center">
-                  <div
-                    className="w-full rounded-t-md transition-all"
-                    style={{
-                      height: `${(p.aqi / maxHourly) * 100}%`,
-                      backgroundColor: aqiColor(p.aqi),
-                      minWidth: "4px",
-                    }}
-                    title={`${formatHour(p.at)}: AQI ${p.aqi}`}
-                  />
-                </div>
-                <span className="text-[9px] text-slate">{formatHour(p.at).slice(0, 2)}</span>
-              </div>
-            ))}
-          </div>
-        ) : history.status === "error" ? (
-          <p className="mt-3 text-sm text-slate">Riwayat belum bisa dimuat.</p>
-        ) : (
-          <Skeleton className="mt-5 h-32" />
-        )}
-      </Card>
-
-      {/* Rekomendasi */}
-      {rec.data && (
-        <div className="mt-6">
-          <h2 className="mb-3 font-outfit text-lg font-bold text-foreground">Tips &amp; Pencegahan</h2>
-          <div className="space-y-2.5 sm:grid sm:grid-cols-2 sm:gap-2.5 sm:space-y-0">
-            {rec.data.mask && (
-              <TipCard icon="mask" title="Masker" body={rec.data.mask} />
-            )}
-            {rec.data.tips.map((tip) => (
-              <TipCard key={tip.title} icon={tip.icon} title={tip.title} body={tip.body} />
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
+    </>
   );
 }
 
-function TipCard({ icon, title, body }: { icon: keyof typeof TIP_ICON; title: string; body: string }) {
+/** Satu batang per hari kalender WIB; hari tanpa data tetap punya tempat. */
+function WeekBars({ points }: { points: { at: string; aqi: number }[] }) {
+  const max = new Map<string, number>();
+  for (const p of points) {
+    const date = wibDate(Date.parse(p.at));
+    max.set(date, Math.max(max.get(date) ?? 0, p.aqi));
+  }
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const date = wibDate(Date.now() - (6 - i) * 86_400_000);
+    return { date, aqi: max.get(date) };
+  });
+  const top = Math.max(100, ...days.map((d) => d.aqi ?? 0));
+
+  return (
+    <ol className="mt-4 grid grid-cols-7 gap-2 text-center">
+      {days.map(({ date, aqi }, i) => (
+        <li key={date} className="flex flex-col">
+          <span className="flex h-36 flex-col justify-end">
+            <span className="font-bold tabular-nums">{aqi ?? "–"}</span>
+            {aqi !== undefined && (
+              <span style={{ height: `${(aqi / top) * 80}%`, backgroundColor: aqiColor(aqi) }} />
+            )}
+          </span>
+          <span className={`mt-1 text-sm ${i === 6 ? "font-bold" : "text-slate"}`}>
+            {formatCalendarDay(date).day}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Tip({ icon, title, body }: { icon: keyof typeof TIP_ICON; title: string; body: string }) {
   const Icon = TIP_ICON[icon];
   return (
-    <div className="glass flex items-start gap-3 rounded-2xl p-4">
-      <span
-        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
-        style={{ backgroundColor: "rgba(0, 230, 177, 0.12)" }}
-      >
-        <Icon className="h-5 w-5 text-aqi-good" />
-      </span>
+    <li className="flex gap-3 py-4">
+      <Icon className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
       <div>
-        <p className="font-outfit text-sm font-semibold text-foreground">{title}</p>
-        <p className="mt-0.5 text-sm leading-relaxed text-slate">{body}</p>
+        <p className="font-bold">{title}</p>
+        <p className="mt-0.5 leading-relaxed text-slate">{body}</p>
       </div>
-    </div>
+    </li>
   );
 }
 

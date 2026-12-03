@@ -46,12 +46,13 @@ function findLocation(id: number): Location {
   return loc;
 }
 
-/** Variasi harian yang deterministik: puncak siang, terendah dini hari. */
+/** Variasi per jam dan per hari yang deterministik: puncak siang, terendah dini hari. */
 function aqiAt(locationId: number, time: number): number {
   const base = BASE_AQI[locationId] ?? 80;
   const hour = new Date(time).getUTCHours() + 7; // WIB
   const wave = Math.sin(((hour - 8) / 24) * 2 * Math.PI);
-  return Math.max(5, Math.round(base * (1 + 0.25 * wave)));
+  const day = [1, 0.8, 0.7, 1.1, 1.3, 1.2, 0.9][Math.floor((time + 7 * HOUR) / (24 * HOUR)) % 7]!;
+  return Math.max(5, Math.round(base * day * (1 + 0.25 * wave)));
 }
 
 function startOfHour(time = Date.now()) {

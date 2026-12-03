@@ -82,6 +82,68 @@ h6,
   display: none;
 }
 
+/* ----- Tema terang Mega Mendung (baru dipakai di Beranda) ----- */
+.theme-sky {
+  --color-background: #ffffff;
+  --color-foreground: #12233f;
+  --color-slate: #44546c;
+  --color-secondary: #eef2f6;
+  --color-ring: #12233f;
+  /* Komponen bersama memakai white/10 untuk garis dan latar; di tema terang harus gelap. */
+  --color-white: #12233f;
+
+  --color-aqi-good: #7fbfdd;
+  --color-aqi-moderate: #f2c14e;
+  --color-aqi-sensitive: #ee8a4b;
+  --color-aqi-unhealthy: #b7312c;
+  --color-aqi-hazardous: #46264f;
+
+  background-color: var(--color-background);
+  color: var(--color-foreground);
+}
+
+.sky {
+  --sky: #e6ecf0;
+  --sky-ink: #12233f;
+  background-color: var(--sky);
+  color: var(--sky-ink);
+}
+.sky[data-category="good"] {
+  --sky: #cde8f3;
+  --sky-ink: #0b2545;
+  --cloud-outer: #3f7fb5;
+  --cloud-middle: #9ccbe4;
+  --cloud-inner: #ffffff;
+}
+.sky[data-category="moderate"] {
+  --sky: #f9dc8a;
+  --sky-ink: #3a2500;
+  --cloud-outer: #c98a12;
+  --cloud-middle: #f0bd4c;
+  --cloud-inner: #fff6dc;
+}
+.sky[data-category="sensitive"] {
+  --sky: #f7a873;
+  --sky-ink: #351000;
+  --cloud-outer: #b34d1a;
+  --cloud-middle: #e27f43;
+  --cloud-inner: #ffe6d3;
+}
+.sky[data-category="unhealthy"] {
+  --sky: #b7312c;
+  --sky-ink: #ffffff;
+  --cloud-outer: #6d1719;
+  --cloud-middle: #d9675a;
+  --cloud-inner: #f8cfc4;
+}
+.sky[data-category="hazardous"] {
+  --sky: #46264f;
+  --sky-ink: #ffffff;
+  --cloud-outer: #22112a;
+  --cloud-middle: #75547f;
+  --cloud-inner: #cdb9d2;
+}
+
 /* Glass utility */
 .glass {
   backdrop-filter: blur(12px);
