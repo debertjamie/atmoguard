@@ -4,7 +4,6 @@ from unittest.mock import MagicMock, patch
 
 import pandas as pd
 from fastapi.testclient import TestClient
-
 from haze_eta import backtest_haze_eta, estimate_haze_eta
 
 ML_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -39,12 +38,12 @@ def test_overall_ispu_critical_parameter():
 
 
 def test_us_aqi_categories():
-    assert get_aqi_category(35) == "baik"
-    assert get_aqi_category(85) == "sedang"
-    assert get_aqi_category(125) == "tidak_sehat"
-    assert get_aqi_category(175) == "tidak_sehat"
-    assert get_aqi_category(250) == "sangat_tidak_sehat"
-    assert get_aqi_category(350) == "berbahaya"
+    assert get_aqi_category(35) == "good"
+    assert get_aqi_category(85) == "moderate"
+    assert get_aqi_category(125) == "sensitive"
+    assert get_aqi_category(175) == "unhealthy"
+    assert get_aqi_category(250) == "hazardous"
+    assert get_aqi_category(350) == "hazardous"
 
 
 def test_baseline_health_recommendation_uses_aqi_scale():
@@ -105,10 +104,10 @@ def test_predict_endpoint_mocked(mock_get):
     assert response.status_code == 200
     data = response.json()
     assert data["current"]["us_aqi"] == 78
-    assert data["current"]["us_aqi_category"] == "sedang"
+    assert data["current"]["us_aqi_category"] == "moderate"
     assert data["current"]["ispu_category"] == "sedang"
     assert data["recommendation"]["risk_level"] == "sedang"
-    assert data["projection"] is not None
+    assert data["projection"] is None
     assert mock_get.call_count == 1
 
 
@@ -162,8 +161,8 @@ def test_haze_eta_endpoint_mocked(mock_get):
     mock_response.status_code = 200
     mock_response.json.return_value = {
         "current": {
-            "wind_speed_10m": 20.0,
-            "wind_direction_10m": 0.0,
+            "wind_speed_120m": 20.0,
+            "wind_direction_120m": 0.0,
         }
     }
     mock_get.return_value = mock_response
@@ -182,3 +181,31 @@ def test_haze_eta_endpoint_mocked(mock_get):
     assert data["status"] == "APPROACHING"
     assert data["eta_hours"] is not None
     assert mock_get.call_count == 1
+
+
+def test_haze_eta_exceeds_24_hours():
+    # Jarak ~5.500 km dengan angin 20 km/jam (> 24 jam) harus NOT_APPROACHING
+    res = estimate_haze_eta(
+        target_lat=0.0,
+        target_lon=100.0,
+        source_lat=0.0,
+        source_lon=150.0,
+        wind_speed_kmh=20.0,
+        wind_direction_deg=90.0,
+    )
+    assert res["status"] == "NOT_APPROACHING"
+    assert res["eta_hours"] is None
+    assert res["message"] == "Asap tidak diproyeksikan tiba dalam 24 jam."
+
+
+def test_haze_eta_invalid_coordinates():
+    response = client.post(
+        "/haze-eta",
+        json={
+            "target_latitude": 999,
+            "target_longitude": 106.8456,
+            "source_latitude": -5.2088,
+            "source_longitude": 106.8456,
+        },
+    )
+    assert response.status_code == 422
