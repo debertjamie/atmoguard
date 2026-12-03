@@ -70,17 +70,19 @@ export function SchoolPage({ id }: { id: number }) {
           </div>
         ) : (
           <>
-            <h1 className="mt-8 text-2xl font-bold leading-tight">{data.schoolName}</h1>
+            <h1 className="mt-6 text-3xl font-bold leading-tight">{data.schoolName}</h1>
             {today && decision ? (
               <>
-                <p className="mt-1 text-lg">Kegiatan {today.slot} hari ini</p>
-                <p className="mt-6 text-5xl font-bold leading-none text-balance">{decision.title}</p>
-                <p className="mt-5 text-xl leading-snug">{today.reason}</p>
-                <p className="mt-4 text-lg font-bold">
-                  Perkiraan AQI {today.aqi} ({aqiInfo(today.aqi).label})
+                <p className="mt-1 text-xl">Kegiatan {today.slot} hari ini</p>
+                <p className="mt-6 flex items-end gap-2">
+                  <span className="text-9xl font-bold leading-[0.8] tracking-tighter">{today.aqi}</span>
+                  <span className="text-xl font-medium leading-none">US AQI</span>
                 </p>
-                <h2 className="mt-8 text-xl font-bold">Yang {today.status === "boleh" ? "bisa" : "perlu"} dilakukan</h2>
-                <ul className="mt-2 divide-y divide-current/30 border-y border-current/30 text-lg leading-snug">
+                <p className="mt-4 text-xl font-bold">Perkiraan udara: {aqiInfo(today.aqi).label}</p>
+                <p className="mt-6 text-5xl font-bold leading-none text-balance">{decision.title}</p>
+                <p className="mt-4 text-2xl leading-snug">{today.reason}</p>
+                <h2 className="mt-8 text-2xl font-bold">Yang {today.status === "boleh" ? "bisa" : "perlu"} dilakukan</h2>
+                <ul className="mt-2 divide-y divide-current/30 border-y border-current/30 text-xl leading-snug">
                   {decision.steps.map((step) => (
                     <li key={step} className="py-3">
                       {step}
@@ -96,20 +98,20 @@ ${window.location.href}`,
                   )}`}
                   target="_blank"
                   rel="noreferrer"
-                  className="mt-6 flex min-h-12 items-center justify-center rounded-2xl bg-(--sky-ink) px-8 text-lg font-bold text-(--sky) hover:underline focus-visible:outline-(--sky-ink) sm:inline-flex"
+                  className="mt-6 flex min-h-12 items-center justify-center rounded-2xl bg-(--sky-ink) px-8 text-xl font-bold text-(--sky) hover:underline focus-visible:outline-(--sky-ink) sm:inline-flex"
                 >
                   Bagikan ke WhatsApp
                 </a>
               </>
             ) : (
-              <p className="mt-6 text-xl leading-snug">
+              <p className="mt-6 text-2xl leading-snug">
                 Status hari ini belum tersedia. Cek kualitas udara di kotamu sebelum berkegiatan di luar.
               </p>
             )}
             <p className="mt-6">
               <Link
                 href="/"
-                className="inline-flex min-h-11 items-center text-lg font-bold underline focus-visible:outline-(--sky-ink)"
+                className="inline-flex min-h-11 items-center text-xl font-bold underline focus-visible:outline-(--sky-ink)"
               >
                 Cek udara di kotamu
               </Link>
