@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pandas as pd
 from fastapi.testclient import TestClient
+
 from haze_eta import backtest_haze_eta, estimate_haze_eta
 
 ML_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
