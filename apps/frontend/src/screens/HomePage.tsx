@@ -129,6 +129,7 @@ export function HomePage() {
       <div id="detail" className="mx-auto w-full max-w-2xl xl:max-w-5xl space-y-10 px-5 py-10 sm:px-6 lg:px-8">
         <nav aria-label="Harianmu" className="divide-y divide-foreground/15 border-y border-foreground/15">
           <DailyLink href="/rencana" title="Rencana hari ini" body="Lihat jam yang aman untuk beraktivitas" />
+          <DailyLink href="/asap" title="Peta asap" body="Cek apakah asap kebakaran menuju kotamu" />
           <DailyLink href="/gejala" title="Catat gejala" body="Apa yang kamu rasakan hari ini?" />
         </nav>
 

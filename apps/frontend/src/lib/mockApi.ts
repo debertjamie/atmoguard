@@ -330,7 +330,26 @@ const handlers: Record<EndpointName, Handler> = {
     return undefined;
   },
 
-  haze: ({ query }) => ({ ...fixtures.fixtureHaze, lat: Number(query?.lat), lon: Number(query?.lon) }),
+  // Hanya kota dengan udara terburuk yang punya titik api, supaya keadaan kosong juga bisa dilihat.
+  haze: ({ query }) => {
+    const here = { lat: Number(query?.lat), lon: Number(query?.lon) };
+    const smoky = MOCK_LOCATIONS.some((l) => BASE_AQI[l.id]! > 130 && haversineKm(here, l) < 25);
+    const hotspots = [
+      { lat: here.lat - 0.44, lon: here.lon + 0.34 },
+      { lat: here.lat + 0.3, lon: here.lon + 0.95 },
+    ];
+    return {
+      ...here,
+      events: (smoky ? hotspots : []).map((hotspot, i) => ({
+        ...fixtures.fixtureHaze.events[0]!,
+        id: i + 1,
+        hotspot,
+        distanceKm: haversineKm(here, hotspot),
+        etaAt: iso(startOfHour() + (9 + i * 6) * HOUR),
+        confidence: i === 0 ? "medium" : "low",
+      })),
+    };
+  },
 
   plan: (args) => plan(id(args, "locationId")),
 
