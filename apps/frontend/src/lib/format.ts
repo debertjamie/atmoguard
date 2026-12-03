@@ -10,6 +10,11 @@ const dateFmt = new Intl.DateTimeFormat("id-ID", { timeZone: "UTC", day: "numeri
 const monthYearFmt = new Intl.DateTimeFormat("id-ID", { timeZone: TIME_ZONE, month: "long", year: "numeric" });
 const wibHourFmt = new Intl.DateTimeFormat("en-US", { timeZone: TIME_ZONE, hour: "numeric", hourCycle: "h23" });
 
+/** Tanggal YYYY-MM-DD di WIB. */
+export function wibDate(time: number) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE }).format(time);
+}
+
 /** "14.00" */
 export function formatHour(iso: string) {
   return hourFmt.format(new Date(iso));

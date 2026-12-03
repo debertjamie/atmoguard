@@ -143,15 +143,15 @@ export const fixturePlan: PlanResponse = {
   windows: [
     {
       activity: "lari_pagi",
-      startAt: "2026-12-01T05:00:00Z",
-      endAt: "2026-12-01T07:30:00Z",
+      startAt: "2026-11-30T22:00:00Z",
+      endAt: "2026-12-01T00:30:00Z",
       status: "safe",
       advice: "Aman untuk lari pagi; bawa air minum.",
     },
     {
       activity: "antar_sekolah",
-      startAt: "2026-12-01T06:30:00Z",
-      endAt: "2026-12-01T07:30:00Z",
+      startAt: "2026-11-30T23:30:00Z",
+      endAt: "2026-12-01T00:30:00Z",
       status: "caution",
       advice: "Gunakan masker untuk anak dengan riwayat asma.",
     },
