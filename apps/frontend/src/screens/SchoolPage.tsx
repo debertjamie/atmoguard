@@ -6,13 +6,37 @@ import { MegaMendung } from "@/components/MegaMendung";
 import { Skeleton, StateMessage } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { aqiInfo } from "@/lib/aqi";
-import { wibDate } from "@/lib/format";
+import { formatCalendarDay, wibDate } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
 
 const STATUS = {
-  boleh: { title: "Boleh berkegiatan di luar", category: "good" },
-  batasi: { title: "Batasi kegiatan di luar", category: "moderate" },
-  pindah_ke_dalam: { title: "Pindahkan kegiatan ke dalam ruangan", category: "unhealthy" },
+  boleh: {
+    title: "Boleh berkegiatan di luar",
+    category: "good",
+    steps: [
+      "Olahraga dan upacara di lapangan bisa seperti biasa.",
+      "Ingatkan anak untuk cukup minum.",
+      "Anak yang punya asma tetap membawa obatnya.",
+    ],
+  },
+  batasi: {
+    title: "Batasi kegiatan di luar",
+    category: "moderate",
+    steps: [
+      "Ganti lari dan olahraga berat dengan olahraga ringan.",
+      "Beri waktu istirahat lebih sering.",
+      "Siapkan obat untuk anak yang punya asma. Hentikan kegiatannya kalau ia batuk atau sesak.",
+    ],
+  },
+  pindah_ke_dalam: {
+    title: "Pindahkan kegiatan ke dalam ruangan",
+    category: "unhealthy",
+    steps: [
+      "Adakan olahraga, upacara, dan istirahat di dalam ruangan dengan jendela tertutup.",
+      "Pakai masker KN95 atau N95 kalau harus keluar ruangan.",
+      "Siapkan obat untuk anak yang punya asma. Kalau ia sesak, segera cari bantuan medis.",
+    ],
+  },
 } as const;
 
 /** Halaman publik: link-nya dibagikan sekolah ke guru dan orang tua, jadi tidak perlu login. */
@@ -55,12 +79,41 @@ export function SchoolPage({ id }: { id: number }) {
                 <p className="mt-4 text-lg font-bold">
                   Perkiraan AQI {today.aqi} ({aqiInfo(today.aqi).label})
                 </p>
+                <h2 className="mt-8 text-xl font-bold">Yang perlu dilakukan</h2>
+                <ul className="mt-2 divide-y divide-current/30 border-y border-current/30 text-lg leading-snug">
+                  {decision.steps.map((step) => (
+                    <li key={step} className="py-3">
+                      {step}
+                    </li>
+                  ))}
+                </ul>
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(
+                    `*${today.schoolName}*
+Kegiatan ${today.slot}, ${formatCalendarDay(today.forDate).date}: ${decision.title}.
+${today.reason}
+${window.location.href}`,
+                  )}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-6 flex min-h-12 items-center justify-center rounded-2xl bg-(--sky-ink) px-8 text-lg font-bold text-(--sky) hover:underline focus-visible:outline-(--sky-ink) sm:inline-flex"
+                >
+                  Bagikan ke WhatsApp
+                </a>
               </>
             ) : (
               <p className="mt-6 text-xl leading-snug">
                 Status hari ini belum tersedia. Cek kualitas udara di kotamu sebelum berkegiatan di luar.
               </p>
             )}
+            <p className="mt-6">
+              <Link
+                href="/"
+                className="inline-flex min-h-11 items-center text-lg font-bold underline focus-visible:outline-(--sky-ink)"
+              >
+                Cek udara di kotamu
+              </Link>
+            </p>
           </>
         )}
       </div>
