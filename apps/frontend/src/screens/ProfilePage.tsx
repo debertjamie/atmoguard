@@ -56,8 +56,8 @@ export function ProfilePage() {
     }
   }
 
-  function handleSignOut() {
-    signOut();
+  async function handleSignOut() {
+    await signOut();
     router.replace("/masuk");
   }
 
