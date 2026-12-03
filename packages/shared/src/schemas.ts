@@ -286,6 +286,89 @@ export const HealthResponseSchema = z.object({
   timestamp: IsoDateTime,
   checks: z.object({ db: z.boolean(), cache: z.boolean() }).optional(),
 });
+
+// --- Sprint 6 Optional: Citizen Reports (FR13), Family Mode (FR14), Shelters (FR15) ---
+
+export const ReportUploadUrlResponseSchema = z.object({
+  uploadUrl: z.url(),
+  blobPath: z.string(),
+  expiresAt: IsoDateTime,
+});
+export type ReportUploadUrlResponse = z.infer<
+  typeof ReportUploadUrlResponseSchema
+>;
+
+export const CreateCitizenReportBodySchema = z.object({
+  lat: Latitude,
+  lon: Longitude,
+  photoBlob: z.string().min(1),
+  smell: z.enum(["none", "smoke", "chemical"]).optional(),
+  visibility: z.enum(["clear", "hazy", "dense"]).optional(),
+});
+export type CreateCitizenReportBody = z.infer<
+  typeof CreateCitizenReportBodySchema
+>;
+
+export const CitizenReportSchema = z.object({
+  id: z.number().int().positive(),
+  lat: z.number(),
+  lon: z.number(),
+  reportedAt: IsoDateTime,
+  photoBlob: z.string(),
+  smell: z.enum(["none", "smoke", "chemical"]).nullable(),
+  visibility: z.enum(["clear", "hazy", "dense"]).nullable(),
+  aiHazeScore: z.number().int().min(0).max(4).nullable(),
+  status: z.enum(["verified", "needs_review", "rejected"]),
+});
+export type CitizenReport = z.infer<typeof CitizenReportSchema>;
+
+export const ReportsBboxQuerySchema = z.object({
+  bbox: z.string().optional(),
+});
+
+export const ReportsListResponseSchema = z.object({
+  reports: z.array(CitizenReportSchema),
+});
+export type ReportsListResponse = z.infer<typeof ReportsListResponseSchema>;
+
+export const FamilyMemberSchema = z.object({
+  id: z.number().int().positive(),
+  memberName: z.string().min(1).max(80),
+  locationId: z.number().int().positive(),
+  sensitivity: HealthConditionSchema,
+  threshold: z.number().int().min(50).max(300),
+});
+export type FamilyMember = z.infer<typeof FamilyMemberSchema>;
+
+export const AddFamilyMemberBodySchema = z.object({
+  memberName: z.string().trim().min(1).max(80),
+  locationId: z.number().int().positive(),
+  sensitivity: HealthConditionSchema.default("elderly"),
+  threshold: z.number().int().min(50).max(300).default(100),
+});
+export type AddFamilyMemberBody = z.infer<typeof AddFamilyMemberBodySchema>;
+
+export const FamilyListResponseSchema = z.object({
+  members: z.array(FamilyMemberSchema),
+});
+export type FamilyListResponse = z.infer<typeof FamilyListResponseSchema>;
+
+export const CleanAirPlaceSchema = z.object({
+  id: z.number().int().positive(),
+  name: z.string(),
+  type: z.enum(["library", "clinic", "shelter", "mall", "public_building"]),
+  lat: z.number(),
+  lon: z.number(),
+  distanceKm: z.number().nonnegative(),
+  hours: z.string().nullable(),
+  activeDuringHaze: z.boolean(),
+});
+export type CleanAirPlace = z.infer<typeof CleanAirPlaceSchema>;
+
+export const SheltersResponseSchema = z.object({
+  shelters: z.array(CleanAirPlaceSchema),
+});
+export type SheltersResponse = z.infer<typeof SheltersResponseSchema>;
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
 
 // --- Route Param Helpers ---

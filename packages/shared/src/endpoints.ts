@@ -157,6 +157,53 @@ export const endpoints = {
     auth: "optional",
     response: s.RealtimeNegotiateResponseSchema,
   },
+  requestReportUploadUrl: {
+    method: "POST",
+    path: "/api/v1/reports/upload-url",
+    auth: "required",
+    response: s.ReportUploadUrlResponseSchema,
+  },
+  createReport: {
+    method: "POST",
+    path: "/api/v1/reports",
+    auth: "required",
+    body: s.CreateCitizenReportBodySchema,
+    response: s.CitizenReportSchema,
+  },
+  listReports: {
+    method: "GET",
+    path: "/api/v1/reports",
+    auth: "none",
+    query: s.ReportsBboxQuerySchema,
+    response: s.ReportsListResponseSchema,
+  },
+  listFamily: {
+    method: "GET",
+    path: "/api/v1/me/family",
+    auth: "required",
+    response: s.FamilyListResponseSchema,
+  },
+  addFamilyMember: {
+    method: "POST",
+    path: "/api/v1/me/family",
+    auth: "required",
+    body: s.AddFamilyMemberBodySchema,
+    response: s.FamilyMemberSchema,
+  },
+  removeFamilyMember: {
+    method: "DELETE",
+    path: "/api/v1/me/family/:id",
+    auth: "required",
+    params: IdParam("id"),
+    response: null,
+  },
+  listShelters: {
+    method: "GET",
+    path: "/api/v1/shelters",
+    auth: "none",
+    query: s.CurrentAqiQuerySchema,
+    response: s.SheltersResponseSchema,
+  },
 } as const satisfies Record<string, EndpointDef>;
 
 export type EndpointName = keyof typeof endpoints;
