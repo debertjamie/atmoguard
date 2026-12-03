@@ -1,3 +1,4 @@
+import { getPgPool, isPgConfigured } from "../config/pg";
 import { getSupabaseClient, isSupabaseConfigured } from "../config/supabase";
 
 export interface DbUserRow {
@@ -83,6 +84,32 @@ export async function deleteDbFavorite(
     .delete()
     .eq("user_id", userId)
     .eq("location_id", locationId);
+
+  return !error;
+}
+
+export async function deleteDbUserByClerkId(
+  clerkUserId: string,
+): Promise<boolean> {
+  if (isPgConfigured()) {
+    try {
+      await getPgPool().query(
+        "DELETE FROM users WHERE clerk_user_id = $1",
+        [clerkUserId],
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  if (!isSupabaseConfigured()) return false;
+
+  const supabase = getSupabaseClient();
+  const { error } = await supabase
+    .from("users")
+    .delete()
+    .eq("clerk_user_id", clerkUserId);
 
   return !error;
 }

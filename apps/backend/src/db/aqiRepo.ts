@@ -60,39 +60,37 @@ export async function searchLocationsRepo(
          LIMIT $2`,
         [pattern, limit],
       );
-      if (rows.length > 0) {
-        return rows.map((row) => ({
-          id: Number(row.location_id),
-          name: row.nama_kota,
-          slug: slugify(row.nama_kota),
-          province: row.provinsi,
-          lat: Number(row.latitude),
-          lon: Number(row.longitude),
-        }));
-      }
-    } catch {
-      // Fall back to Supabase or fixtures if DB is unreachable
-    }
-  }
-
-  const safeQuery = sanitizePostgrestFilterValue(q);
-  if (isSupabaseConfigured() && safeQuery.length > 0) {
-    const supabase = getSupabaseClient();
-    const { data, error } = await supabase
-      .from("locations")
-      .select("location_id, nama_kota, provinsi, latitude, longitude")
-      .or(`nama_kota.ilike.%${safeQuery}%,provinsi.ilike.%${safeQuery}%`)
-      .limit(limit);
-
-    if (!error && data && data.length > 0) {
-      return data.map((row) => ({
-        id: row.location_id,
+      return rows.map((row) => ({
+        id: Number(row.location_id),
         name: row.nama_kota,
         slug: slugify(row.nama_kota),
         province: row.provinsi,
-        lat: row.latitude,
-        lon: row.longitude,
+        lat: Number(row.latitude),
+        lon: Number(row.longitude),
       }));
+    } catch (err) {
+      console.warn("[pg] fallback:", (err as Error).message);
+    }
+  } else if (isSupabaseConfigured()) {
+    const safeQuery = sanitizePostgrestFilterValue(q);
+    if (safeQuery.length > 0) {
+      const supabase = getSupabaseClient();
+      const { data, error } = await supabase
+        .from("locations")
+        .select("location_id, nama_kota, provinsi, latitude, longitude")
+        .or(`nama_kota.ilike.%${safeQuery}%,provinsi.ilike.%${safeQuery}%`)
+        .limit(limit);
+
+      if (!error && data) {
+        return data.map((row) => ({
+          id: row.location_id,
+          name: row.nama_kota,
+          slug: slugify(row.nama_kota),
+          province: row.provinsi,
+          lat: row.latitude,
+          lon: row.longitude,
+        }));
+      }
     }
   }
 
@@ -122,23 +120,20 @@ export async function findLocationByIdRepo(
          LIMIT 1`,
         [locationId],
       );
-      if (rows[0]) {
-        const row = rows[0];
-        return {
-          id: Number(row.location_id),
-          name: row.nama_kota,
-          slug: slugify(row.nama_kota),
-          province: row.provinsi,
-          lat: Number(row.latitude),
-          lon: Number(row.longitude),
-        };
-      }
-    } catch {
-      // Fall back
+      if (!rows[0]) return null;
+      const row = rows[0];
+      return {
+        id: Number(row.location_id),
+        name: row.nama_kota,
+        slug: slugify(row.nama_kota),
+        province: row.provinsi,
+        lat: Number(row.latitude),
+        lon: Number(row.longitude),
+      };
+    } catch (err) {
+      console.warn("[pg] fallback:", (err as Error).message);
     }
-  }
-
-  if (isSupabaseConfigured()) {
+  } else if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from("locations")
@@ -146,7 +141,8 @@ export async function findLocationByIdRepo(
       .eq("location_id", locationId)
       .maybeSingle();
 
-    if (!error && data) {
+    if (!error) {
+      if (!data) return null;
       return {
         id: data.location_id,
         name: data.nama_kota,
@@ -177,8 +173,7 @@ export async function findNearestLocationRepo(
         longitude: number;
       }>(
         `SELECT location_id, nama_kota, provinsi, latitude, longitude
-         FROM locations
-         LIMIT 100`,
+         FROM locations`,
       );
       if (rows.length > 0) {
         candidates = rows.map((row) => ({
@@ -190,15 +185,14 @@ export async function findNearestLocationRepo(
           lon: Number(row.longitude),
         }));
       }
-    } catch {
-      // Fall back
+    } catch (err) {
+      console.warn("[pg] fallback:", (err as Error).message);
     }
   } else if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from("locations")
-      .select("location_id, nama_kota, provinsi, latitude, longitude")
-      .limit(100);
+      .select("location_id, nama_kota, provinsi, latitude, longitude");
 
     if (!error && data && data.length > 0) {
       candidates = data.map((row) => ({
@@ -285,12 +279,11 @@ export async function getLatestReadingRepo(
       if (rows[0]) {
         return mapReadingRow(locationId, rows[0]);
       }
-    } catch {
-      // Fall back
+      return { ...fixtures.fixtureCurrentAqi.reading, locationId };
+    } catch (err) {
+      console.warn("[pg] fallback:", (err as Error).message);
     }
-  }
-
-  if (isSupabaseConfigured()) {
+  } else if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from("air_quality_data")
@@ -330,19 +323,15 @@ export async function getAqiHistoryRepo(
          ORDER BY "timestamp" ASC`,
         [locationId, sinceIso],
       );
-      if (rows.length > 0) {
-        return rows.map((row) => ({
-          at: new Date(row.timestamp).toISOString(),
-          aqi: Number(row.aqi_value),
-          pm25: row.pm25 !== null ? Number(row.pm25) : null,
-        }));
-      }
-    } catch {
-      // Fall back
+      return rows.map((row) => ({
+        at: new Date(row.timestamp).toISOString(),
+        aqi: Number(row.aqi_value),
+        pm25: row.pm25 !== null ? Number(row.pm25) : null,
+      }));
+    } catch (err) {
+      console.warn("[pg] fallback:", (err as Error).message);
     }
-  }
-
-  if (isSupabaseConfigured()) {
+  } else if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from("air_quality_data")
@@ -351,7 +340,7 @@ export async function getAqiHistoryRepo(
       .gte("timestamp", sinceIso)
       .order("timestamp", { ascending: true });
 
-    if (!error && data && data.length > 0) {
+    if (!error && data) {
       return data.map((row) => ({
         at: new Date(row.timestamp).toISOString(),
         aqi: row.aqi_value,
@@ -374,7 +363,8 @@ export async function checkDbReady(): Promise<boolean> {
     try {
       await getPgPool().query("SELECT 1");
       return true;
-    } catch {
+    } catch (err) {
+      console.warn("[pg] health check failed:", (err as Error).message);
       return false;
     }
   }

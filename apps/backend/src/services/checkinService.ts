@@ -67,14 +67,6 @@ export function deleteCheckinsByUser(authUserId: string): void {
   }
 }
 
-export function getUserCheckins(authUserId: string): CheckinRecord[] {
-  return checkinsByUser.get(authUserId) ?? [];
-}
-
-export function deleteUserCheckins(authUserId: string): void {
-  checkinsByUser.delete(authUserId);
-}
-
 export function resetCheckinStoreForTest(): void {
   checkinsByUser.clear();
   idempotencyIndex.clear();

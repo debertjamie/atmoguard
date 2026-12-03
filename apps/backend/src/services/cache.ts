@@ -43,8 +43,8 @@ function getRedisClient(): Redis | null {
     maxRetriesPerRequest: 1,
     connectTimeout: 2_000,
   });
-  redisClient.on("error", () => {
-    // Fallback to memory cache when Redis is temporarily unavailable
+  redisClient.on("error", (err: Error) => {
+    console.warn("[redis]", err.message);
   });
   return redisClient;
 }
@@ -55,24 +55,25 @@ export const cache = {
     if (client) {
       try {
         const raw = await client.get(key);
-        if (raw !== null) return JSON.parse(raw) as T;
+        return raw === null ? null : (JSON.parse(raw) as T);
       } catch {
-        // fall through to memory cache
+        // Fall through to memory cache only when Redis errors
       }
     }
     return memoryFallback.get<T>(key);
   },
 
   async set<T>(key: string, value: T, ttlSeconds: number): Promise<void> {
-    memoryFallback.set(key, value, ttlSeconds);
     const client = getRedisClient();
     if (client) {
       try {
         await client.set(key, JSON.stringify(value), "EX", ttlSeconds);
+        return;
       } catch {
-        // memory fallback already updated
+        // Fall through to memory cache only when Redis errors
       }
     }
+    memoryFallback.set(key, value, ttlSeconds);
   },
 
   async del(key: string): Promise<void> {
@@ -89,7 +90,7 @@ export const cache = {
 
   async ping(): Promise<boolean> {
     const client = getRedisClient();
-    if (!client) return true; // in-memory fallback is always ready
+    if (!client) return true;
     try {
       const pong = await client.ping();
       return pong === "PONG";

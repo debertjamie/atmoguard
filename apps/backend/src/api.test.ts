@@ -24,6 +24,7 @@ import { resetCheckinStoreForTest } from "./services/checkinService";
 import { resetMeStoreForTest } from "./services/meService";
 import {
   isOptedOutWhatsApp,
+  registerSchoolContact,
   resetNotificationStoreForTest,
 } from "./services/notificationService";
 import { decryptPii, encryptPii } from "./utils/crypto";
@@ -357,16 +358,39 @@ test("UU PDP /me/export, DELETE /me, and WhatsApp opt-out webhook work as expect
     const afterJson = await afterExport.json();
     assert.equal(afterJson.favorites.length, 0);
 
+    const prevSecret = process.env.ACS_WEBHOOK_SECRET;
     process.env.ACS_WEBHOOK_SECRET = "test-acs-secret";
-    const waRes = await fetch(`${baseUrl}/api/v1/webhooks/whatsapp`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-acs-webhook-secret": "test-acs-secret",
-      },
-      body: JSON.stringify({ action: "opt_out", from: "+6281234567890" }),
-    });
-    assert.equal(waRes.status, 200);
-    assert.equal(isOptedOutWhatsApp("+6281234567890"), true);
+    try {
+      registerSchoolContact(1, "+6281234567890");
+      registerSchoolContact(1, "+6281111111111");
+
+      const waRes = await fetch(`${baseUrl}/api/v1/webhooks/whatsapp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-acs-webhook-secret": "test-acs-secret",
+        },
+        body: JSON.stringify({ action: "opt_out", from: "081234567890" }),
+      });
+      assert.equal(waRes.status, 200);
+      assert.equal(isOptedOutWhatsApp("+6281234567890"), true);
+
+      const broadcastRes = await fetch(
+        `${baseUrl}/api/v1/schools/1/broadcast`,
+        {
+          method: "POST",
+          headers: { Authorization: "Bearer school-admin-token" },
+        },
+      );
+      assert.equal(broadcastRes.status, 202);
+      const broadcastJson = await broadcastRes.json();
+      assert.equal(broadcastJson.recipientCount, 1);
+    } finally {
+      if (prevSecret === undefined) {
+        delete process.env.ACS_WEBHOOK_SECRET;
+      } else {
+        process.env.ACS_WEBHOOK_SECRET = prevSecret;
+      }
+    }
   });
 });

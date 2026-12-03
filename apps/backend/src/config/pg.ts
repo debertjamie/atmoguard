@@ -14,16 +14,31 @@ export function getPgPool(): Pool {
     throw new Error("Missing DATABASE_URL environment variable");
   }
 
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(connectionString);
+  } catch {
+    throw new Error("Invalid DATABASE_URL environment variable");
+  }
+
+  const hostname = parsedUrl.hostname.toLowerCase();
+  const isSupabaseHost =
+    hostname === "supabase.com" || hostname.endsWith(".supabase.com");
   const requiresSsl =
-    connectionString.includes("supabase.com") ||
-    connectionString.includes("sslmode=require");
+    isSupabaseHost || parsedUrl.searchParams.get("sslmode") === "require";
+
+  const sslConfig = requiresSsl
+    ? process.env.DATABASE_CA_CERT
+      ? { ca: process.env.DATABASE_CA_CERT }
+      : { rejectUnauthorized: true }
+    : undefined;
 
   cachedPool = new Pool({
     connectionString,
-    ...(requiresSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+    ...(sslConfig ? { ssl: sslConfig } : {}),
     max: 10,
     idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 3_000,
   });
 
   return cachedPool;

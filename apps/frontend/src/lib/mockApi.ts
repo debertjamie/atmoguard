@@ -341,6 +341,22 @@ const handlers: Record<EndpointName, Handler> = {
   },
 
   realtimeNegotiate: () => ({ mode: "polling-fallback", pollIntervalSeconds: 300 }),
+
+  exportMe: () => {
+    const u = requireUser();
+    return {
+      exportedAt: iso(Date.now()),
+      profile: u.profile,
+      favorites: u.favoriteIds.map(favorite),
+      checkins: [],
+    };
+  },
+
+  deleteMe: () => {
+    requireUser();
+    mockSignOut();
+    return { deleted: true, deletedAt: iso(Date.now()) };
+  },
 };
 
 export const mockHandlers = Object.fromEntries(

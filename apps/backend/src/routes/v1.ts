@@ -1,3 +1,4 @@
+import { createClerkClient } from "@clerk/backend";
 import { verifyWebhook } from "@clerk/backend/webhooks";
 import { Router } from "express";
 import {
@@ -41,7 +42,10 @@ import {
   getLatestReadingRepo,
   searchLocationsRepo,
 } from "../db/aqiRepo";
-import { ensureUserByClerkId } from "../db/userRepo";
+import {
+  deleteDbUserByClerkId,
+  ensureUserByClerkId,
+} from "../db/userRepo";
 import {
   type AuthenticatedRequest,
   createAuthMiddleware,
@@ -59,9 +63,9 @@ import {
 import { cache, cacheKeys } from "../services/cache";
 import {
   createCheckin,
-  deleteUserCheckins,
+  deleteCheckinsByUser,
+  getCheckinsByUser,
   getPersonalThreshold,
-  getUserCheckins,
 } from "../services/checkinService";
 import {
   addFavorite,
@@ -372,7 +376,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     },
   );
 
-  router.post("/webhooks/whatsapp", authRateLimiter, (req, res) => {
+  router.post("/webhooks/whatsapp", authRateLimiter, async (req, res) => {
     const expectedSecret = process.env.ACS_WEBHOOK_SECRET;
     const providedSecret = req.headers["x-acs-webhook-secret"];
     if (!expectedSecret || providedSecret !== expectedSecret) {
@@ -503,7 +507,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
         exportedAt: new Date().toISOString(),
         profile: getProfile(userId, req.user?.email),
         favorites: getFavorites(userId),
-        checkins: getUserCheckins(userId),
+        checkins: getCheckinsByUser(userId),
       };
       return res.json(body);
     },
@@ -513,14 +517,26 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     "/me",
     authRateLimiter,
     requireAuth,
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const userId = req.user!.id;
-      const deletedProfile = deleteUserMe(userId);
-      deleteUserCheckins(userId);
+      deleteUserMe(userId);
+      deleteCheckinsByUser(userId);
       pushSubscriptionsByUser.delete(userId);
+      await deleteDbUserByClerkId(userId);
+
+      if (process.env.CLERK_SECRET_KEY && userId.startsWith("user_")) {
+        try {
+          const clerk = createClerkClient({
+            secretKey: process.env.CLERK_SECRET_KEY,
+          });
+          await clerk.users.deleteUser(userId);
+        } catch {
+          // Ignore if user already removed in Clerk
+        }
+      }
 
       const body: DeleteAccountResponse = {
-        deleted: deletedProfile || true,
+        deleted: true,
         deletedAt: new Date().toISOString(),
       };
       return res.json(body);
