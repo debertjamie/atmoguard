@@ -40,7 +40,7 @@ def fetch_current_wind(lat: float, lon: float) -> dict | None:
     params = {
         "latitude": lat,
         "longitude": lon,
-        "current": ["wind_speed_10m", "wind_direction_10m"],
+        "current": ["wind_speed_120m", "wind_direction_120m"],
         "timezone": "GMT",
     }
     try:
@@ -48,10 +48,10 @@ def fetch_current_wind(lat: float, lon: float) -> dict | None:
         res.raise_for_status()
         current = res.json().get("current", {})
         return {
-            "wind_speed_kmh": float(current["wind_speed_10m"]),
-            "wind_direction_deg": float(current["wind_direction_10m"]),
+            "wind_speed_kmh": float(current["wind_speed_120m"]),
+            "wind_direction_deg": float(current["wind_direction_120m"]),
         }
-    except (requests.RequestException, ValueError, KeyError) as e:
+    except (requests.RequestException, ValueError, KeyError, TypeError) as e:
         logger.error("Gagal mengambil data vektor angin Open-Meteo: %s", e)
         return None
 
@@ -63,7 +63,7 @@ def estimate_haze_eta(
     source_lon: float,
     wind_speed_kmh: float | None = None,
     wind_direction_deg: float | None = None,
-    max_angle_tolerance: float = 60.0,
+    max_angle_tolerance: float = 30.0,
 ) -> dict:
     """Menghitung estimasi waktu kedatangan asap (Haze ETA) dan skor keyakinan (0.0 - 1.0)."""
     if wind_speed_kmh is None or wind_direction_deg is None:
@@ -89,18 +89,17 @@ def estimate_haze_eta(
     plume_direction = (wind_direction_deg + 180.0) % 360.0
     angle_diff = abs((plume_direction - bearing_to_target + 180.0) % 360.0 - 180.0)
 
-    if angle_diff > max_angle_tolerance or wind_speed_kmh <= 0.5:
+    if (
+        angle_diff > max_angle_tolerance
+        or wind_speed_kmh <= 0.5
+        or distance_km > wind_speed_kmh * 24
+    ):
         return {
             "status": "NOT_APPROACHING",
-            "distance_km": distance_km,
-            "bearing_to_target_deg": bearing_to_target,
-            "plume_direction_deg": round(plume_direction, 1),
-            "angle_deviation_deg": round(angle_diff, 1),
-            "effective_speed_kmh": 0.0,
             "eta_hours": None,
-            "estimated_arrival_utc": None,
+            "distance_km": round(distance_km, 2),
             "confidence": 0.0,
-            "message": "Arah angin tidak mengarah ke lokasi pengguna.",
+            "message": "Asap tidak diproyeksikan tiba dalam 24 jam.",
         }
 
     alignment_factor = math.cos(math.radians(angle_diff))

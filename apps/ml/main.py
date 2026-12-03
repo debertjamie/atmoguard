@@ -3,9 +3,8 @@ import sys
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
-
 from haze_eta import estimate_haze_eta
+from pydantic import BaseModel, Field
 
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 if CURRENT_DIR not in sys.path:
@@ -111,10 +110,18 @@ def predict_air_quality(req: PredictRequest):
 
 
 class HazeEtaRequest(BaseModel):
-    target_latitude: float = Field(..., description="Lintang lokasi pengguna")
-    target_longitude: float = Field(..., description="Bujur lokasi pengguna")
-    source_latitude: float = Field(..., description="Lintang titik sumber asap/hotspot")
-    source_longitude: float = Field(..., description="Bujur titik sumber asap/hotspot")
+    target_latitude: float = Field(
+        ..., ge=-90, le=90, description="Lintang lokasi pengguna"
+    )
+    target_longitude: float = Field(
+        ..., ge=-180, le=180, description="Bujur lokasi pengguna"
+    )
+    source_latitude: float = Field(
+        ..., ge=-90, le=90, description="Lintang titik panas/sumber asap"
+    )
+    source_longitude: float = Field(
+        ..., ge=-180, le=180, description="Bujur titik panas/sumber asap"
+    )
     wind_speed_kmh: float | None = Field(
         default=None, description="Opsional: kecepatan angin manual (km/jam)"
     )

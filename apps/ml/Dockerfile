@@ -5,12 +5,13 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-# Instal dependensi production terlebih dahulu agar layer cache Docker optimal
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Salin seluruh kode ML beserta model .pkl
 COPY . .
+
+RUN useradd --system app
+USER app
 
 EXPOSE 8000
 
