@@ -14,8 +14,8 @@ const STATUS = {
     title: "Boleh berkegiatan di luar",
     category: "good",
     steps: [
-      "Olahraga dan upacara di lapangan bisa seperti biasa.",
-      "Ingatkan anak untuk cukup minum.",
+      "Olahraga dan upacara di lapangan seperti biasa.",
+      "Bermain di luar saat jam istirahat.",
       "Anak yang punya asma tetap membawa obatnya.",
     ],
   },
@@ -79,7 +79,7 @@ export function SchoolPage({ id }: { id: number }) {
                 <p className="mt-4 text-lg font-bold">
                   Perkiraan AQI {today.aqi} ({aqiInfo(today.aqi).label})
                 </p>
-                <h2 className="mt-8 text-xl font-bold">Yang perlu dilakukan</h2>
+                <h2 className="mt-8 text-xl font-bold">Yang {today.status === "boleh" ? "bisa" : "perlu"} dilakukan</h2>
                 <ul className="mt-2 divide-y divide-current/30 border-y border-current/30 text-lg leading-snug">
                   {decision.steps.map((step) => (
                     <li key={step} className="py-3">
