@@ -8,16 +8,16 @@ logger = logging.getLogger(__name__)
 
 
 def get_aqi_category(aqi_value: int) -> str:
-    """Menentukan enum kategori kualitas udara sesuai kontrak @atmoguard/shared."""
+    """Menentukan enum kategori US AQI sesuai kontrak @atmoguard/shared."""
     if aqi_value <= 50:
-        return "baik"
+        return "good"
     if aqi_value <= 100:
-        return "sedang"
+        return "moderate"
+    if aqi_value <= 150:
+        return "sensitive"
     if aqi_value <= 200:
-        return "tidak_sehat"
-    if aqi_value <= 300:
-        return "sangat_tidak_sehat"
-    return "berbahaya"
+        return "unhealthy"
+    return "hazardous"
 
 
 ISPU_BREAKPOINTS = {
