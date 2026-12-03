@@ -58,6 +58,7 @@
   --sky-ink: #12233f;
   background-color: var(--sky);
   color: var(--sky-ink);
+  transition: background-color 0.3s;
 }
 .sky[data-category="good"] {
   --sky: #cde8f3;
@@ -111,4 +112,28 @@
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Penggeser AQI di halaman pembuka */
+.sky-range {
+  appearance: none;
+  height: 2.75rem;
+  background: linear-gradient(var(--sky-ink), var(--sky-ink)) center / 100% 4px no-repeat;
+  cursor: grab;
+}
+.sky-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 4px solid var(--sky-ink);
+  border-radius: 50%;
+  background: var(--cloud-inner);
+}
+.sky-range::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 4px solid var(--sky-ink);
+  border-radius: 50%;
+  background: var(--cloud-inner);
 }

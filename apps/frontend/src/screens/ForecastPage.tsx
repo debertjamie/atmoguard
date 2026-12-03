@@ -125,7 +125,6 @@ export function ForecastPage() {
             </div>
           </div>
 
-          <p className="mt-6 text-sm text-slate">Model: {forecast.data?.modelVersion}</p>
         </>
       )}
     </div>

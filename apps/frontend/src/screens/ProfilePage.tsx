@@ -2,8 +2,8 @@
 
 import type { NotificationPrefs, Profile } from "@atmoguard/shared";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { Skeleton, StateMessage, Switch } from "@/components/ui";
+import { useEffect, useRef, useState } from "react";
+import { Button, Skeleton, StateMessage, Switch } from "@/components/ui";
 import { LogoutIcon } from "@/components/icons";
 import { useActiveLocation } from "@/lib/activeLocation";
 import { api, errorMessage } from "@/lib/api";
@@ -22,6 +22,7 @@ const PREF_ROWS: { key: keyof NotificationPrefs; title: string; subtitle: string
 export function ProfilePage() {
   const router = useRouter();
   const { signOut } = useSession();
+  const signOutDialog = useRef<HTMLDialogElement>(null);
   const { locationId } = useActiveLocation();
   const profileReq = useApi("getProfile", {});
   const favorites = useApi("listFavorites", {});
@@ -119,12 +120,31 @@ export function ProfilePage() {
 
       <button
         type="button"
-        onClick={handleSignOut}
+        onClick={() => signOutDialog.current?.showModal()}
         className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl border border-red-500/30 bg-red-500/10 py-3.5 font-semibold text-red-700 transition-colors hover:bg-red-500/20"
       >
         <LogoutIcon className="h-5 w-5" />
         Keluar
       </button>
+
+      <dialog
+        ref={signOutDialog}
+        aria-labelledby="keluar-judul"
+        className="m-auto w-[calc(100%-2.5rem)] max-w-sm rounded-2xl bg-white p-6 text-foreground backdrop:bg-foreground/50"
+      >
+        <h2 id="keluar-judul" className="text-xl font-bold">
+          Keluar dari AtmoGuard?
+        </h2>
+        <p className="mt-2 text-slate">Kamu perlu masuk lagi untuk melihat kualitas udara.</p>
+        <form method="dialog" className="mt-6 flex gap-3">
+          <Button variant="secondary" className="flex-1">
+            Batal
+          </Button>
+          <Button type="button" className="flex-1" onClick={handleSignOut}>
+            Keluar
+          </Button>
+        </form>
+      </dialog>
 
       <p className="mt-6 text-center text-xs text-slate">AtmoGuard v1.0.0 · Kelompok Dua Empat</p>
     </div>

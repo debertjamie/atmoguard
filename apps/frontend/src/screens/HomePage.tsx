@@ -1,6 +1,6 @@
 "use client";
 
-import { ispuInfo, type AqiCategory, type Location, type PollutantKey } from "@atmoguard/shared";
+import { ispuInfo, type Location, type PollutantKey } from "@atmoguard/shared";
 import Link from "next/link";
 import {
   ChevronRightIcon,
@@ -37,14 +37,6 @@ const POLLUTANTS: { key: PollutantKey; label: string; sub: string }[] = [
   { key: "co", label: "CO", sub: "Karbon monoksida" },
 ];
 
-const HEADLINE: Record<AqiCategory, string> = {
-  good: "Buka jendela, udaranya lagi enak.",
-  moderate: "Boleh keluar. Kalau gampang sesak, pelan-pelan saja.",
-  sensitive: "Punya asma? Olahraga di dalam dulu.",
-  unhealthy: "Tutup jendela, pakai masker kalau keluar.",
-  hazardous: "Tetap di dalam rumah.",
-};
-
 export function HomePage() {
   const { user } = useSession();
   const { locationId, setLocationId, here, locating } = useActiveLocation();
@@ -68,7 +60,7 @@ export function HomePage() {
   return (
     <>
       {/* Langit setinggi layar: warna dan besar awan mengikuti AQI */}
-      <section className="sky relative flex min-h-dvh flex-col overflow-hidden" data-category={info?.category}>
+      <section className="sky relative flex min-h-dvh flex-col overflow-hidden pb-24 lg:pb-0" data-category={info?.category}>
         <div className="mx-auto w-full max-w-2xl px-5 pt-8 sm:px-6 lg:px-8 xl:max-w-5xl xl:pr-112">
           <h1 className="truncate text-lg font-medium">
             {greeting()}, {user?.displayName}
@@ -123,7 +115,7 @@ export function HomePage() {
                 {reading.stale && "Data lama. "}
                 Diperbarui {formatRelative(reading.observedAt)}.
               </p>
-              <h2 className="mt-6 text-3xl font-bold leading-tight text-balance">{HEADLINE[info.category]}</h2>
+              <h2 className="mt-6 text-3xl font-bold leading-tight text-balance">{info.headline}</h2>
               <p className="mt-2 text-lg leading-snug">{rec.data?.activity ?? info.advice}</p>
               <a href="#detail" className="mt-1 inline-flex min-h-11 items-center text-lg font-bold underline">
                 Lihat selengkapnya

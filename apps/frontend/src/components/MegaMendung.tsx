@@ -8,11 +8,11 @@ const CLOUD =
 export function MegaMendung({ aqi }: { aqi: number }) {
   const level = Math.min(aqi, 300) / 300;
   return (
-    <div className="pointer-events-none relative mb-24 min-h-32 flex-1 lg:mb-4 xl:absolute xl:inset-y-0 xl:right-0 xl:w-104" aria-hidden="true">
+    <div className="pointer-events-none relative mb-4 min-h-32 flex-1 xl:absolute xl:inset-y-0 xl:right-0 xl:w-104" aria-hidden="true">
       <svg
         viewBox="-110 -72 204 112"
         preserveAspectRatio="xMaxYMax meet"
-        className="absolute -right-4 bottom-0 w-full"
+        className="absolute -right-4 bottom-0 w-full transition-[height,max-height] duration-300"
         style={{ height: `${60 + 40 * level}%`, maxHeight: `${10 + 8 * level}rem` }}
         strokeLinejoin="round"
       >
