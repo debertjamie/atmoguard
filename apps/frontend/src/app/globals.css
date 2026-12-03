@@ -50,6 +50,13 @@
   box-sizing: border-box;
 }
 
+/* Tailwind v4 tidak lagi memberi kursor pointer pada tombol. */
+@layer base {
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
 html,
 body {
   margin: 0;
@@ -212,4 +219,13 @@ h6,
 
 .animate-live-pulse {
   animation: live-pulse 2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }
