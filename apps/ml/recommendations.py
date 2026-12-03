@@ -6,32 +6,30 @@ logger = logging.getLogger(__name__)
 
 
 def get_health_recommendation(aqi: int, ispu: int | None = None) -> dict:
-    """Memberikan rekomendasi kesehatan berbasis aturan baseline."""
-    effective_index = max(aqi, ispu) if ispu is not None else aqi
-
-    if effective_index <= 50:
+    """Memberikan rekomendasi kesehatan berbasis aturan baseline menggunakan skala US AQI."""
+    if aqi <= 50:
         level = "baik"
         outdoor = "Aman untuk semua aktivitas luar ruangan."
         mask = "Tidak diperlukan masker."
         advice = "Nikmati udara segar dan tetap jaga hidrasi."
-    elif effective_index <= 100:
+    elif aqi <= 100:
         level = "sedang"
         outdoor = "Aktivitas luar ruangan dapat dilakukan seperti biasa."
         mask = "Opsional bagi individu yang sangat sensitif."
         advice = "Kelompok sensitif sebaiknya memantau gejala pernapasan jika beraktivitas lama di luar."
-    elif effective_index <= 150:
+    elif aqi <= 150:
         level = "tidak_sehat_sensitif"
         outdoor = "Kurangi aktivitas fisik berat yang berkepanjangan di luar ruangan."
         mask = "Disarankan memakai masker KF94/KN95 untuk kelompok sensitif."
         advice = "Penderita asma, anak-anak, dan lansia disarankan lebih sering beristirahat di dalam ruangan."
-    elif effective_index <= 200:
+    elif aqi <= 200:
         level = "tidak_sehat"
         outdoor = (
             "Hindari aktivitas fisik berat di luar ruangan; pindahkan ke dalam ruangan."
         )
         mask = "Wajib gunakan masker N95/KN95 saat berada di luar."
         advice = "Tutup jendela rumah dan gunakan air purifier jika tersedia."
-    elif effective_index <= 300:
+    elif aqi <= 300:
         level = "sangat_tidak_sehat"
         outdoor = "Hindari semua aktivitas di luar ruangan."
         mask = "Gunakan masker N95/KN95 secara ketat apabila terpaksa keluar."

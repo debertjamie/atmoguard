@@ -1,5 +1,7 @@
+import logging
 import os
 import sys
+from datetime import UTC, datetime, timedelta
 
 import joblib
 import numpy as np
@@ -7,76 +9,136 @@ import pandas as pd
 import requests
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
-from sklearn.model_selection import train_test_split
 
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+ML_DIR = os.path.dirname(CURRENT_DIR)
+if ML_DIR not in sys.path:
+    sys.path.insert(0, ML_DIR)
 
-try:
-    from air_quality import get_user_location
-except ImportError:
-    from apps.ml.air_quality import get_user_location
+from air_quality import fetch_and_clean_air_quality
+
+logger = logging.getLogger(__name__)
+
+TRAINING_CITIES = [
+    {"name": "Jakarta", "lat": -6.2088, "lon": 106.8456},
+    {"name": "Surabaya", "lat": -7.2575, "lon": 112.7521},
+    {"name": "Bandung", "lat": -6.9175, "lon": 107.6191},
+    {"name": "Medan", "lat": 3.5952, "lon": 98.6722},
+    {"name": "Makassar", "lat": -5.1477, "lon": 119.4327},
+    {"name": "Denpasar", "lat": -8.6705, "lon": 115.2126},
+]
 
 
 def train_and_save_mlr_model(
-    lat, lon, forecast_hours=3, model_filename="mlr_aqi_model.pkl"
-):
-    """
-    Melatih model Multiple Linear Regression menggunakan data histori 7 hari
-    dan menyimpannya ke dalam file .pkl
-    """
-    print("Mengunduh data histori dari Open-Meteo API...")
-    url = "https://air-quality-api.open-meteo.com/v1/air-quality"
-    params = {
-        "latitude": lat,
-        "longitude": lon,
-        "hourly": ["pm2_5", "pm10", "carbon_dioxide", "ozone", "us_aqi"],
-        "past_days": 7,
-        "timezone": "auto",
-    }
+    forecast_hours: int = 3,
+    days_history: int = 60,
+    cities: list[dict] | None = None,
+) -> dict | None:
+    """Melatih model MLR multi-kota dan memvalidasinya terhadap baseline persistence."""
+    target_cities = cities or TRAINING_CITIES
+    end_dt = datetime.now(UTC).date()
+    start_dt = end_dt - timedelta(days=days_history)
+
+    feature_cols = ["pm2_5", "pm10", "carbon_dioxide", "ozone", "us_aqi"]
+    train_frames = []
+    test_frames = []
 
     try:
-        response = requests.get(url, params=params, timeout=15).json()
-        df = pd.DataFrame(response["hourly"])
-        df["time"] = pd.to_datetime(df["time"])
+        for city in target_cities:
+            df = fetch_and_clean_air_quality(
+                latitude=city["lat"],
+                longitude=city["lon"],
+                start_date=start_dt.isoformat(),
+                end_date=end_dt.isoformat(),
+                return_full_df=True,
+            )
+            if df is None or len(df) <= forecast_hours + 10:
+                logger.warning(
+                    "Data tidak mencukupi untuk kota %s, dilewati.", city["name"]
+                )
+                continue
 
-        features = ["pm2_5", "pm10", "carbon_dioxide", "ozone", "us_aqi"]
-        df["target_aqi"] = df["us_aqi"].shift(-forecast_hours)
+            city_df = pd.DataFrame(
+                {
+                    "pm2_5": df["PM2.5 (µg/m³)"],
+                    "pm10": df["PM10 (µg/m³)"],
+                    "carbon_dioxide": df["CO2 (ppm)"],
+                    "ozone": df["O3 (µg/m³)"],
+                    "us_aqi": df["AQI_US"],
+                }
+            )
+            city_df["target_aqi"] = city_df["us_aqi"].shift(-forecast_hours)
+            city_df = city_df.dropna().reset_index(drop=True)
 
-        clean_df = df.dropna(subset=["target_aqi"] + features)
+            # Time-series split 80% awal untuk train, 20% akhir untuk evaluasi per kota
+            split_idx = int(len(city_df) * 0.8)
+            train_frames.append(city_df.iloc[:split_idx])
+            test_frames.append(city_df.iloc[split_idx:])
 
-        X = clean_df[features]
-        y = clean_df["target_aqi"]
+        if not train_frames or not test_frames:
+            logger.error("Gagal mengumpulkan dataset pelatihan dari daftar kota.")
+            return None
 
-        X_train, X_test, y_train, y_test = train_test_split(
-            X, y, test_size=0.2, random_state=42, shuffle=False
-        )
+        train_all = pd.concat(train_frames, ignore_index=True)
+        test_all = pd.concat(test_frames, ignore_index=True)
 
-        print("Melatih model Multiple Linear Regression...")
+        x_train, y_train = train_all[feature_cols], train_all["target_aqi"]
+        x_test, y_test = test_all[feature_cols], test_all["target_aqi"]
+
         model = LinearRegression()
-        model.fit(X_train, y_train)
+        model.fit(x_train, y_train)
 
-        y_pred = model.predict(X_test)
-        r2 = r2_score(y_test, y_pred)
-        mae = mean_absolute_error(y_test, y_pred)
-        rmse = np.sqrt(mean_squared_error(y_test, y_pred))
+        y_pred = model.predict(x_test)
+        baseline_pred = x_test["us_aqi"]  # Baseline: "AQI stays the same"
 
-        print("\n=== HASIL EVALUASI MODEL MLR ===")
-        print(f"R² Score (Akurasi) : {r2:.4f}")
-        print(f"MAE (Error Rata²)  : {mae:.2f} poin AQI")
-        print(f"RMSE               : {rmse:.2f} poin AQI")
-        print("================================")
+        mae_mlr = round(float(mean_absolute_error(y_test, y_pred)), 4)
+        mae_baseline = round(float(mean_absolute_error(y_test, baseline_pred)), 4)
+        rmse_mlr = round(float(np.sqrt(mean_squared_error(y_test, y_pred))), 4)
+        r2_mlr = round(float(r2_score(y_test, y_pred)), 4)
 
-        model_path = os.path.join(os.path.dirname(__file__), model_filename)
-        joblib.dump(model, model_path)
-        print(f"Model berhasil disimpan di: {model_path}\n")
+        beats_baseline = mae_mlr < mae_baseline
+        model_path = os.path.join(CURRENT_DIR, "mlr_aqi_model.pkl")
 
-        return {"model": model, "r2": r2, "mae": mae, "rmse": rmse}
+        if beats_baseline:
+            joblib.dump(model, model_path)
+            logger.info(
+                "Model disimpan ke %s (MAE MLR %.4f < Baseline %.4f)",
+                model_path,
+                mae_mlr,
+                mae_baseline,
+            )
+        else:
+            logger.warning(
+                "Model TIDAK disimpan karena MAE MLR (%.4f) >= Baseline persistence (%.4f).",
+                mae_mlr,
+                mae_baseline,
+            )
+
+        return {
+            "model": model,
+            "saved": beats_baseline,
+            "cities": [c["name"] for c in target_cities],
+            "period": f"{start_dt.isoformat()} to {end_dt.isoformat()} ({days_history} days)",
+            "r2": r2_mlr,
+            "mae": mae_mlr,
+            "baseline_mae": mae_baseline,
+            "rmse": rmse_mlr,
+        }
 
     except (requests.RequestException, ValueError, KeyError, OSError) as e:
-        print(f"Gagal melatih model MLR: {e}")
+        logger.error("Gagal melatih model MLR: %s", e)
         return None
 
 
 if __name__ == "__main__":
-    lat, lon = get_user_location()
-    train_and_save_mlr_model(lat, lon, forecast_hours=3)
+    logging.basicConfig(level=logging.INFO)
+    metrics = train_and_save_mlr_model(forecast_hours=3, days_history=60)
+    if metrics:
+        print("\n=== HASIL PELATIHAN MODEL MLR MULTI-KOTA ===")
+        print(f"Kota         : {', '.join(metrics['cities'])}")
+        print(f"Periode      : {metrics['period']}")
+        print(f"R² Score     : {metrics['r2']}")
+        print(f"MAE (MLR)    : {metrics['mae']}")
+        print(f"MAE Baseline : {metrics['baseline_mae']} ('AQI stays the same')")
+        print(f"RMSE (MLR)   : {metrics['rmse']}")
+        print(f"Model Saved  : {metrics['saved']}")

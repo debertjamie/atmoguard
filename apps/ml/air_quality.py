@@ -6,19 +6,13 @@ import requests
 
 logger = logging.getLogger(__name__)
 
-# ==========================================
-# 1. KATEGORI US AQI & KONVERSI ISPU
-# ==========================================
-
 
 def get_aqi_category(aqi_value: int) -> str:
-    """Menentukan enum kategori kualitas udara berdasarkan nilai US AQI."""
+    """Menentukan enum kategori kualitas udara sesuai kontrak @atmoguard/shared."""
     if aqi_value <= 50:
         return "baik"
     if aqi_value <= 100:
         return "sedang"
-    if aqi_value <= 150:
-        return "tidak_sehat_sensitif"
     if aqi_value <= 200:
         return "tidak_sehat"
     if aqi_value <= 300:
@@ -96,11 +90,6 @@ def calculate_ispu(pm2_5: float = 0.0, pm10: float = 0.0, o3: float = 0.0) -> di
     }
 
 
-# ==========================================
-# 2. GEOCODING & DETEKSI LOKASI
-# ==========================================
-
-
 def get_coordinates_by_city(city_name: str) -> tuple[float, float]:
     url = "https://geocoding-api.open-meteo.com/v1/search"
     params = {"name": city_name, "count": 1, "language": "id", "format": "json"}
@@ -168,11 +157,6 @@ def get_user_location() -> tuple[float, float]:
     return -6.2088, 106.8456
 
 
-# ==========================================
-# 3. FETCH & CLEANING DATA KUALITAS UDARA
-# ==========================================
-
-
 def fetch_and_clean_air_quality(
     latitude: float,
     longitude: float,
@@ -208,8 +192,11 @@ def fetch_and_clean_air_quality(
     df = df.drop_duplicates(subset="time").sort_values("time").reset_index(drop=True)
 
     sensor_columns = ["pm2_5", "pm10", "carbon_dioxide", "ozone", "us_aqi"]
-    df[sensor_columns] = df[sensor_columns].interpolate(method="linear")
-    df[sensor_columns] = df[sensor_columns].fillna(df[sensor_columns].mean()).fillna(0)
+    df[sensor_columns] = df[sensor_columns].astype(float)
+    if df[sensor_columns].isna().all().any():
+        logger.error("Data Open-Meteo tidak lengkap")
+        return None
+    df[sensor_columns] = df[sensor_columns].interpolate(limit_direction="both")
 
     df[sensor_columns] = df[sensor_columns].round(2)
     df["us_aqi"] = df["us_aqi"].astype(int)

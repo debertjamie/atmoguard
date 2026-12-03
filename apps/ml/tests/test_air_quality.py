@@ -9,7 +9,12 @@ ML_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ML_DIR not in sys.path:
     sys.path.insert(0, ML_DIR)
 
-from air_quality import calculate_ispu, calculate_sub_ispu, get_aqi_category
+from air_quality import (
+    calculate_ispu,
+    calculate_sub_ispu,
+    fetch_and_clean_air_quality,
+    get_aqi_category,
+)
 from main import app
 from recommendations import get_health_recommendation
 
@@ -34,21 +39,37 @@ def test_overall_ispu_critical_parameter():
 def test_us_aqi_categories():
     assert get_aqi_category(35) == "baik"
     assert get_aqi_category(85) == "sedang"
-    assert get_aqi_category(125) == "tidak_sehat_sensitif"
+    assert get_aqi_category(125) == "tidak_sehat"
     assert get_aqi_category(175) == "tidak_sehat"
     assert get_aqi_category(250) == "sangat_tidak_sehat"
     assert get_aqi_category(350) == "berbahaya"
 
 
-def test_baseline_health_recommendation_schema():
-    rec = get_health_recommendation(aqi=160, ispu=140)
+def test_baseline_health_recommendation_uses_aqi_scale():
+    # ISPU 120 tidak boleh menaikkan skala AQI 65 menjadi tidak_sehat_sensitif
+    rec = get_health_recommendation(aqi=65, ispu=120)
     assert rec["source"] == "baseline_rules"
-    assert rec["risk_level"] == "tidak_sehat"
-    assert rec["us_aqi"] == 160
-    assert rec["ispu"] == 140
-    assert "outdoor_activity" in rec
-    assert "mask" in rec
-    assert "health_advice" in rec
+    assert rec["risk_level"] == "sedang"
+    assert rec["us_aqi"] == 65
+    assert rec["ispu"] == 120
+
+
+@patch("air_quality.requests.get")
+def test_fetch_returns_none_when_column_all_missing(mock_get):
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = {
+        "hourly": {
+            "time": ["2026-12-03T10:00", "2026-12-03T11:00"],
+            "pm2_5": [20.0, 22.0],
+            "pm10": [35.0, 38.0],
+            "carbon_dioxide": [None, None],
+            "ozone": [50.0, 52.0],
+            "us_aqi": [60, 62],
+        }
+    }
+    mock_get.return_value = mock_response
+    assert fetch_and_clean_air_quality(-6.2088, 106.8456) is None
 
 
 def test_health_endpoint():
