@@ -1,10 +1,12 @@
 "use client";
 
 import { ispuInfo, type Location, type PollutantKey } from "@atmoguard/shared";
+import Link from "next/link";
 import { useEffect } from "react";
 import { AqiGauge } from "@/components/AqiGauge";
 import { Card, Skeleton, StateMessage } from "@/components/ui";
 import {
+  ChevronRightIcon,
   DropletIcon,
   LeafIcon,
   MapPinIcon,
@@ -149,6 +151,17 @@ export function HomePage() {
           </>
         )}
       </div>
+
+      <Link
+        href="/rencana"
+        className="mt-8 flex items-center gap-3 border-y border-white/10 px-1 py-4 transition-colors hover:bg-white/6 active:bg-white/10"
+      >
+        <span className="flex-1">
+          <span className="block font-semibold text-foreground">Rencana hari ini</span>
+          <span className="block text-sm text-slate">Lihat jam yang aman untuk beraktivitas</span>
+        </span>
+        <ChevronRightIcon className="h-4 w-4 shrink-0 text-slate" aria-hidden="true" />
+      </Link>
 
       {/* Polutan */}
       {reading && (

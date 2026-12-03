@@ -11,11 +11,13 @@ import {
   type EndpointName,
   type Favorite,
   type Location,
+  type PlanResponse,
   type Profile,
   type RecommendationResponse,
   type UpdateProfileBody,
 } from "@atmoguard/shared";
 import { ApiRequestError } from "./apiError";
+import { wibDate } from "./format";
 
 type Args = {
   params?: Record<string, unknown>;
@@ -94,9 +96,32 @@ function haversineKm(a: { lat: number; lon: number }, b: { lat: number; lon: num
   return Math.round(2 * 6371 * Math.asin(Math.sqrt(h)) * 10) / 10;
 }
 
-/** Tanggal YYYY-MM-DD di WIB. */
-function wibDate(time: number) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(time);
+/** Jam aktivitas (WIB); statusnya dihitung dari AQI tiruan pada jam tersebut. */
+const ACTIVITIES = [
+  { activity: "lari_pagi", start: "05:00", end: "07:30" },
+  { activity: "antar_sekolah", start: "06:30", end: "07:30" },
+  { activity: "buka_jendela", start: "14:00", end: "16:00" },
+];
+
+function plan(locationId: number): PlanResponse {
+  findLocation(locationId);
+  const date = wibDate(Date.now());
+  return {
+    locationId,
+    date,
+    windows: ACTIVITIES.map(({ activity, start, end }) => {
+      const startAt = Date.parse(`${date}T${start}:00+07:00`);
+      const endAt = Date.parse(`${date}T${end}:00+07:00`);
+      const aqi = Math.max(aqiAt(locationId, startAt), aqiAt(locationId, endAt));
+      const [status, advice] =
+        aqi <= 100
+          ? (["safe", "Kualitas udara aman di jam ini."] as const)
+          : aqi <= 150
+            ? (["caution", "Kelompok sensitif sebaiknya mengurangi durasinya."] as const)
+            : (["avoid", "Udara tidak sehat di jam ini."] as const);
+      return { activity, startAt: iso(startAt), endAt: iso(endAt), status, advice };
+    }),
+  };
 }
 
 const TIPS = {
@@ -301,7 +326,7 @@ const handlers: Record<EndpointName, Handler> = {
 
   haze: ({ query }) => ({ ...fixtures.fixtureHaze, lat: Number(query?.lat), lon: Number(query?.lon) }),
 
-  plan: (args) => ({ ...fixtures.fixturePlan, locationId: id(args, "locationId") }),
+  plan: (args) => plan(id(args, "locationId")),
 
   createCheckin: ({ body }) => {
     requireUser();
