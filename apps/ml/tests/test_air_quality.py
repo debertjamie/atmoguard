@@ -210,3 +210,20 @@ def test_haze_eta_invalid_coordinates():
         },
     )
     assert response.status_code == 422
+
+
+def test_haze_eta_close_hotspot():
+    res = estimate_haze_eta(
+        target_lat=0.0,
+        target_lon=100.0,
+        source_lat=0.0,
+        source_lon=100.009,
+        wind_speed_kmh=10.0,
+        wind_direction_deg=135.0,
+    )
+    assert res["status"] == "APPROACHING"
+    assert res["eta_hours"] == 0.0
+    assert res["confidence"] == 0.5
+    assert (
+        res["message"] == "Titik panas berada sangat dekat. Asap bisa tiba kapan saja."
+    )

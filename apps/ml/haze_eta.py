@@ -85,6 +85,16 @@ def estimate_haze_eta(
         calculate_bearing(source_lat, source_lon, target_lat, target_lon), 1
     )
 
+    if distance_km <= 10:
+        return {
+            "status": "APPROACHING",
+            "distance_km": distance_km,
+            "eta_hours": 0.0,
+            "estimated_arrival_utc": datetime.now(UTC).isoformat(),
+            "confidence": 0.5,
+            "message": "Titik panas berada sangat dekat. Asap bisa tiba kapan saja.",
+        }
+
     # Arah gerak plume asap = arah datang angin + 180 derajat
     plume_direction = (wind_direction_deg + 180.0) % 360.0
     angle_diff = abs((plume_direction - bearing_to_target + 180.0) % 360.0 - 180.0)
@@ -92,7 +102,7 @@ def estimate_haze_eta(
     if (
         angle_diff > max_angle_tolerance
         or wind_speed_kmh <= 0.5
-        or distance_km > wind_speed_kmh * 24
+        or distance_km > wind_speed_kmh * math.cos(math.radians(angle_diff)) * 24
     ):
         return {
             "status": "NOT_APPROACHING",
