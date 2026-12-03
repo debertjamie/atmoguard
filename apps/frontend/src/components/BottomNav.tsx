@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { BellIcon, ChartIcon, HomeIcon, UserIcon } from "./icons";
+import { BellIcon, ChartIcon, HomeIcon, SearchIcon, UserIcon } from "./icons";
 
 export const NAV_ITEMS: { href: string; label: string; Icon: typeof HomeIcon }[] = [
   { href: "/beranda",    label: "Beranda",    Icon: HomeIcon },
+  { href: "/kota",       label: "Cari Kota",  Icon: SearchIcon },
   { href: "/peringatan", label: "Peringatan", Icon: BellIcon },
   { href: "/prakiraan",  label: "Prakiraan",  Icon: ChartIcon },
   { href: "/profil",     label: "Profil",     Icon: UserIcon },
