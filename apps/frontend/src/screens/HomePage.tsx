@@ -2,7 +2,6 @@
 
 import { ispuInfo, type AqiCategory, type Location, type PollutantKey } from "@atmoguard/shared";
 import Link from "next/link";
-import { useEffect } from "react";
 import {
   ChevronRightIcon,
   DropletIcon,
@@ -13,7 +12,7 @@ import {
 } from "@/components/icons";
 import { MegaMendung } from "@/components/MegaMendung";
 import { Skeleton, StateMessage } from "@/components/ui";
-import { useActiveLocation, useUserCoords } from "@/lib/activeLocation";
+import { useActiveLocation } from "@/lib/activeLocation";
 import { errorMessage } from "@/lib/api";
 import { aqiColor, aqiInfo } from "@/lib/aqi";
 import { formatCalendarDay, formatRelative, greeting, wibDate } from "@/lib/format";
@@ -48,14 +47,7 @@ const HEADLINE: Record<AqiCategory, string> = {
 
 export function HomePage() {
   const { user } = useSession();
-  const { locationId, setLocationId } = useActiveLocation();
-
-  // Tanpa lokasi aktif: cari lokasi terdekat dari koordinat pengguna.
-  const coords = useUserCoords(locationId === null);
-  const nearest = useApi("currentAqi", locationId === null && coords ? { query: coords } : null);
-  useEffect(() => {
-    if (locationId === null && nearest.status === "success") setLocationId(nearest.data.location.id);
-  }, [locationId, nearest.status, nearest.data, setLocationId]);
+  const { locationId, setLocationId, here, locating } = useActiveLocation();
 
   const favorites = useApi("listFavorites", {});
   const idParams = locationId ? { params: { id: locationId } } : null;
@@ -63,58 +55,61 @@ export function HomePage() {
   const history = useApi("aqiHistory", idParams && { ...idParams, query: { hours: 168 } });
   const rec = useApi("recommendation", locationId ? { params: { locationId } } : null);
 
+  const failed = current.status === "error" ? current : locationId === null && here.status === "error" ? here : null;
   const reading = current.data?.reading;
   const info = reading && aqiInfo(reading.aqi);
+  // Urutan tetap: lokasi pengguna, lalu favorit. Memilih kota tidak memindahkannya.
   const locations = uniqueLocations([
-    current.data?.location,
+    here.data?.location,
     ...(favorites.data?.favorites.map((f) => f.location) ?? []),
+    current.data?.location,
   ]);
 
   return (
     <>
-      {/* Langit: warna dan besar awan mengikuti AQI */}
-      <section className="sky relative overflow-hidden" data-category={info?.category}>
-        {reading && <MegaMendung aqi={reading.aqi} />}
-        <div className="relative mx-auto min-h-112 w-full max-w-5xl px-5 pb-42 pt-10 sm:px-6 lg:px-8">
+      {/* Langit setinggi layar: warna dan besar awan mengikuti AQI */}
+      <section className="sky relative flex min-h-dvh flex-col overflow-hidden" data-category={info?.category}>
+        <div className="mx-auto w-full max-w-2xl px-5 pt-8 sm:px-6 lg:px-8 xl:max-w-5xl xl:pr-112">
           <h1 className="truncate text-lg font-medium">
             {greeting()}, {user?.displayName}
           </h1>
 
-          {locations.length > 1 ? (
-            <div
-              className="scrollbar-hide -mx-5 mt-3 flex gap-2 overflow-x-auto px-5 py-1"
-              role="group"
-              aria-label="Pilih lokasi"
-            >
-              {locations.map((l) => (
-                <button
-                  key={l.id}
-                  type="button"
-                  onClick={() => setLocationId(l.id)}
-                  aria-pressed={l.id === locationId}
-                  className="min-h-11 shrink-0 cursor-pointer rounded-full border border-current px-4 text-base font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--sky-ink) aria-pressed:border-(--sky-ink) aria-pressed:bg-(--sky-ink) aria-pressed:text-(--sky)"
-                >
-                  {l.name}
-                </button>
-              ))}
-            </div>
-          ) : (
-            locations[0] && <p className="mt-1 text-lg font-bold">{locations[0].name}</p>
+          <div
+            className="scrollbar-hide -mx-5 mt-3 flex min-h-13 gap-2 overflow-x-auto px-5 py-1"
+            role="group"
+            aria-label="Pilih lokasi"
+          >
+            {locations.map((l) => (
+              <button
+                key={l.id}
+                type="button"
+                onClick={() => setLocationId(l.id)}
+                aria-pressed={l.id === locationId}
+                className="min-h-11 shrink-0 rounded-full border border-current px-4 text-base font-medium hover:underline focus-visible:outline-(--sky-ink) aria-pressed:border-(--sky-ink) aria-pressed:bg-(--sky-ink) aria-pressed:text-(--sky)"
+              >
+                {l.name}
+              </button>
+            ))}
+          </div>
+          {locating && here.data?.location.id === locationId && (
+            <p className="mt-2 text-base" role="status">
+              Izinkan akses lokasi untuk melihat udara di sekitarmu.
+            </p>
           )}
 
-          {current.status === "error" || nearest.status === "error" ? (
-            <div className="mt-6 max-w-md">
+          {failed ? (
+            <div className="mt-6 text-foreground">
               <StateMessage
                 tone="error"
                 title="Gagal memuat kualitas udara"
-                description={errorMessage(current.error ?? nearest.error)}
-                action={{ label: "Coba lagi", onClick: current.error ? current.reload : nearest.reload }}
+                description={errorMessage(failed.error)}
+                action={{ label: "Coba lagi", onClick: failed.reload }}
               />
             </div>
           ) : !reading || !info ? (
-            <div className="mt-6" aria-busy="true">
+            <div className="mt-5" aria-busy="true">
               <Skeleton className="h-28 w-44" />
-              <Skeleton className="mt-3 h-6 w-32" />
+              <Skeleton className="mt-4 h-6 w-32" />
             </div>
           ) : (
             <div className="mt-5">
@@ -122,36 +117,34 @@ export function HomePage() {
                 <span className="text-9xl font-bold leading-[0.8] tracking-tighter">{reading.aqi}</span>
                 <span className="text-base font-medium leading-none">US AQI</span>
               </p>
-              <p className="mt-5 text-xl font-bold leading-tight">{info.label}</p>
-              <p className="mt-1 text-base">
+              <p className="mt-4 text-lg font-bold leading-tight">{info.label}</p>
+              <p className="text-base">
                 {reading.ispu !== null && `ISPU ${reading.ispu} (${ispuInfo(reading.ispu).label}). `}
                 {reading.stale && "Data lama. "}
                 Diperbarui {formatRelative(reading.observedAt)}.
               </p>
+              <h2 className="mt-6 text-3xl font-bold leading-tight text-balance">{HEADLINE[info.category]}</h2>
+              <p className="mt-2 text-lg leading-snug">{rec.data?.activity ?? info.advice}</p>
+              <a href="#detail" className="mt-1 inline-flex min-h-11 items-center text-lg font-bold underline">
+                Lihat selengkapnya
+              </a>
             </div>
           )}
         </div>
+        {reading && <MegaMendung aqi={reading.aqi} />}
       </section>
 
-      <div className="mx-auto grid w-full max-w-5xl gap-x-16 gap-y-10 px-5 py-8 sm:px-6 lg:grid-cols-2 lg:px-8 lg:py-12">
-        <div>
-          {info && (
-            <>
-              <h2 className="text-3xl font-bold leading-tight text-balance">{HEADLINE[info.category]}</h2>
-              <p className="mt-3 text-lg leading-relaxed text-slate">{rec.data?.activity ?? info.advice}</p>
-            </>
-          )}
-          <Link
-            href="/rencana"
-            className="mt-6 flex items-center gap-3 border-y border-white/15 py-4 transition-colors hover:bg-white/5 active:bg-white/10"
-          >
-            <span className="flex-1">
-              <span className="block text-lg font-bold">Rencana hari ini</span>
-              <span className="block text-base text-slate">Lihat jam yang aman untuk beraktivitas</span>
-            </span>
-            <ChevronRightIcon className="h-5 w-5 shrink-0 text-slate" aria-hidden="true" />
-          </Link>
-        </div>
+      <div id="detail" className="mx-auto w-full max-w-2xl xl:max-w-5xl space-y-10 px-5 py-10 sm:px-6 lg:px-8">
+        <Link
+          href="/rencana"
+          className="flex items-center gap-3 border-y border-foreground/15 py-4 transition-colors hover:bg-foreground/5 active:bg-foreground/10"
+        >
+          <span className="flex-1">
+            <span className="block text-lg font-bold">Rencana hari ini</span>
+            <span className="block text-base text-slate">Lihat jam yang aman untuk beraktivitas</span>
+          </span>
+          <ChevronRightIcon className="h-5 w-5 shrink-0 text-slate" aria-hidden="true" />
+        </Link>
 
         <section>
           <h2 className="text-xl font-bold">Tujuh hari terakhir</h2>
@@ -173,7 +166,7 @@ export function HomePage() {
         {rec.data && (
           <section>
             <h2 className="text-xl font-bold">Yang bisa kamu lakukan</h2>
-            <ul className="mt-2 divide-y divide-white/15">
+            <ul className="mt-2 divide-y divide-foreground/15">
               {rec.data.mask && <Tip icon="mask" title="Masker" body={rec.data.mask} />}
               {rec.data.tips.map((tip) => (
                 <Tip key={tip.title} icon={tip.icon} title={tip.title} body={tip.body} />
@@ -185,7 +178,7 @@ export function HomePage() {
         {reading && (
           <section>
             <h2 className="text-xl font-bold">Isi udara sekarang</h2>
-            <dl className="mt-2 divide-y divide-white/15">
+            <dl className="mt-2 divide-y divide-foreground/15">
               {POLLUTANTS.map((p) => {
                 const value = reading.pollutants[p.key];
                 return (

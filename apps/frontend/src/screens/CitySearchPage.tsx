@@ -28,7 +28,7 @@ export function CitySearchPage() {
 
   return (
     <div className="mx-auto w-full max-w-2xl px-5 pb-10 pt-12 sm:px-6 lg:px-8">
-      <h1 className="mb-5 font-outfit text-2xl font-black text-foreground">Cari Kota</h1>
+      <h1 className="mb-5 text-2xl font-bold text-foreground">Cari Kota</h1>
       <Field
         label="Nama kota atau provinsi"
         hint="Ketik minimal 2 huruf"
@@ -39,7 +39,7 @@ export function CitySearchPage() {
         onChange={(e) => setText(e.target.value)}
       />
 
-      <h2 className="mb-2 mt-7 font-outfit text-lg font-bold text-foreground">
+      <h2 className="mb-2 mt-7 text-lg font-bold text-foreground">
         {searching ? "Hasil pencarian" : "Lokasi favorit"}
       </h2>
       {request.status === "error" ? (
@@ -52,12 +52,12 @@ export function CitySearchPage() {
       ) : !rows ? (
         <Skeleton className="h-32" />
       ) : rows.length > 0 ? (
-        <ul className="divide-y divide-white/10 border-y border-white/10">
+        <ul className="divide-y divide-foreground/10 border-y border-foreground/10">
           {rows.map(({ location, aqi }) => (
             <li key={location.id}>
               <Link
                 href={`/kota/${location.id}`}
-                className="flex items-center gap-3 px-1 py-3.5 transition-colors hover:bg-white/6 active:bg-white/10"
+                className="flex items-center gap-3 px-1 py-3.5 transition-colors hover:bg-foreground/6 active:bg-foreground/10"
               >
                 <span className="min-w-0 flex-1">
                   <span className="block font-semibold text-foreground">{location.name}</span>

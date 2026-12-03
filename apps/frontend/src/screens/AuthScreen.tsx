@@ -35,11 +35,11 @@ export function AuthScreen({
   }
 
   return (
-    <div className="mx-auto flex min-h-full w-full max-w-md flex-col px-6 pb-10 pt-6">
+    <div className="mx-auto flex flex-1 w-full max-w-md flex-col px-6 pb-10 pt-6">
       <button
         type="button"
         onClick={onBack}
-        className="mb-6 inline-flex h-10 w-10 items-center justify-center rounded-full text-slate transition-colors hover:bg-white/8"
+        className="mb-6 inline-flex h-10 w-10 items-center justify-center rounded-full text-slate transition-colors hover:bg-foreground/8"
         aria-label="Kembali"
       >
         <ArrowLeftIcon className="h-5 w-5" />
@@ -47,7 +47,7 @@ export function AuthScreen({
 
       <div className="mb-6 flex flex-col items-center text-center">
         <LogoMark size={64} />
-        <h1 className="mt-4 font-outfit text-2xl font-black text-foreground">
+        <h1 className="mt-4 text-2xl font-bold text-foreground">
           {isRegister ? "Buat Akun" : "Selamat datang kembali"}
         </h1>
         <p className="mt-1 text-sm text-slate">
@@ -58,7 +58,7 @@ export function AuthScreen({
       </div>
 
       {/* Mode toggle */}
-      <div className="mb-6 grid grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-white/6 p-1">
+      <div className="mb-6 grid grid-cols-2 gap-1 rounded-2xl border border-foreground/20 bg-white p-1">
         {(["register", "login"] as Mode[]).map((m) => (
           <button
             key={m}
@@ -66,7 +66,7 @@ export function AuthScreen({
             onClick={() => setMode(m)}
             className={`rounded-xl py-2.5 text-sm font-semibold transition-all ${
               mode === m
-                ? "bg-white/12 text-foreground shadow-sm"
+                ? "bg-foreground text-white"
                 : "text-slate hover:text-foreground"
             }`}
           >
@@ -105,14 +105,6 @@ export function AuthScreen({
           hint={isRegister ? "Minimal 8 karakter" : undefined}
           required
         />
-
-        {!isRegister && (
-          <div className="text-right">
-            <button type="button" className="text-sm font-medium text-primary">
-              Lupa kata sandi?
-            </button>
-          </div>
-        )}
 
         <p className="pt-1 text-center text-sm text-slate">
           {isRegister ? "Sudah punya akun? " : "Belum punya akun? "}

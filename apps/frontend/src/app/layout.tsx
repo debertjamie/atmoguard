@@ -1,19 +1,9 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Outfit } from "next/font/google";
+import { Gabarito } from "next/font/google";
 import { SessionProvider } from "@/lib/session";
 import "./globals.css";
 
-const outfit = Outfit({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800", "900"],
-  variable: "--font-outfit",
-});
-
-const inter = Inter({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-inter",
-});
+const gabarito = Gabarito({ subsets: ["latin"], variable: "--font-gabarito" });
 
 export const metadata: Metadata = {
   title: { default: "AtmoGuard", template: "%s · AtmoGuard" },
@@ -22,7 +12,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0ea5e9",
+  themeColor: "#eef7fb",
   width: "device-width",
   initialScale: 1,
 };
@@ -31,10 +21,10 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="id" className={`${outfit.variable} ${inter.variable}`}>
+    <html lang="id" className={gabarito.variable}>
       <body>
         <SessionProvider>
-          <main className="device-shell flex flex-col">{children}</main>
+          <main className="flex min-h-dvh flex-col">{children}</main>
         </SessionProvider>
       </body>
     </html>

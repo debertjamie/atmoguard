@@ -39,7 +39,7 @@ export const ALERTS: AlertItem[] = [
   {
     id: "a4",
     kind: "forecast",
-    title: "Polusi Tinggi Diperkirakan — Bekasi",
+    title: "Polusi Tinggi Diperkirakan di Bekasi",
     body: "AQI Bekasi diperkirakan mencapai 130 (Tidak Sehat bagi Kelompok Sensitif) akhir pekan ini. Rencanakan aktivitasmu.",
     time: "Kemarin",
     aqi: 130,

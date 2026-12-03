@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { AqiBadge, Card, Skeleton, StateMessage } from "@/components/ui";
 import { AlertTriangleIcon } from "@/components/icons";
@@ -11,7 +10,7 @@ import { formatCalendarDay } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
 
 export function ForecastPage() {
-  const { locationId } = useActiveLocation();
+  const { locationId, here } = useActiveLocation();
   const forecast = useApi("forecast", locationId ? { params: { locationId } } : null);
   const location = useApi("locationAqi", locationId ? { params: { id: locationId } } : null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -26,21 +25,20 @@ export function ForecastPage() {
 
   return (
     <div className="mx-auto w-full max-w-2xl px-5 pb-10 pt-12 sm:px-6 lg:px-8">
-      <h1 className="font-outfit text-2xl font-black text-foreground">Prakiraan 7 Hari</h1>
+      <h1 className="text-2xl font-bold text-foreground">Prakiraan 7 Hari</h1>
       <p className="mt-0.5 text-sm text-slate">
         {location.data ? `${location.data.location.name} · ` : ""}
         Rencanakan aktivitas dengan prakiraan kualitas udara
       </p>
 
-      {locationId === null ? (
+      {locationId === null && here.status === "error" ? (
         <div className="mt-6">
           <StateMessage
-            title="Belum ada lokasi"
-            description="Buka Beranda dulu untuk menentukan lokasimu."
+            tone="error"
+            title="Gagal memuat lokasi"
+            description={errorMessage(here.error)}
+            action={{ label: "Coba lagi", onClick: here.reload }}
           />
-          <Link href="/beranda" className="mt-3 block text-center text-sm font-semibold text-primary">
-            Ke Beranda →
-          </Link>
         </div>
       ) : forecast.status === "error" ? (
         <div className="mt-6">
@@ -61,16 +59,10 @@ export function ForecastPage() {
         <>
           {/* Peringatan hari terburuk (hanya jika di atas Sedang) */}
           {worst.aqiMax > 100 && (
-            <div
-              className="glass mt-5 flex items-start gap-3 rounded-2xl p-4"
-              style={{ borderLeftWidth: "3px", borderLeftColor: aqiColor(worst.aqiMax) }}
-            >
-              <AlertTriangleIcon
-                className="mt-0.5 h-5 w-5 shrink-0"
-                style={{ color: aqiColor(worst.aqiMax) }}
-              />
+            <div className="mt-5 flex items-start gap-3 rounded-2xl border border-foreground/15 bg-white p-4">
+              <AlertTriangleIcon className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
               <div>
-                <p className="font-outfit text-sm font-semibold text-foreground">
+                <p className="text-sm font-semibold text-foreground">
                   Kualitas Udara Diperkirakan Buruk
                 </p>
                 <p className="mt-0.5 text-sm leading-relaxed text-slate">
@@ -90,7 +82,7 @@ export function ForecastPage() {
                   {formatCalendarDay(active.date).day}, {formatCalendarDay(active.date).date} · AQI
                   maksimum
                 </p>
-                <p className="font-outfit text-4xl font-black text-foreground">{active.aqiMax}</p>
+                <p className="text-4xl font-bold text-foreground">{active.aqiMax}</p>
               </div>
               <AqiBadge aqi={active.aqiMax} />
             </div>
@@ -99,10 +91,6 @@ export function ForecastPage() {
 
           {/* Batang per hari */}
           <div className="mt-6">
-            <div className="mb-2 flex items-center justify-between text-xs text-slate">
-              <span>0 Baik</span>
-              <span>{maxAqi}</span>
-            </div>
             <div className="space-y-2">
               {days.map((d) => {
                 const isActive = d.date === active.date;
@@ -114,12 +102,12 @@ export function ForecastPage() {
                     onClick={() => setSelected(d.date)}
                     aria-pressed={isActive}
                     aria-label={`${day}, ${date}: AQI maksimum ${d.aqiMax}, ${aqiInfo(d.aqiMax).label}`}
-                    className={`flex w-full items-center gap-3 rounded-xl p-2 text-left transition-colors ${
-                      isActive ? "bg-white/7" : ""
+                    className={`flex w-full items-center min-h-11 gap-3 rounded-xl px-2 text-left transition-colors ${
+                      isActive ? "bg-foreground/7" : ""
                     }`}
                   >
                     <span className="w-10 shrink-0 text-sm font-semibold text-foreground">{day}</span>
-                    <div className="relative h-2.5 flex-1 overflow-hidden rounded-full bg-white/8">
+                    <div className="relative h-2.5 flex-1 overflow-hidden rounded-full bg-foreground/8">
                       <span
                         className="absolute left-0 top-0 h-full rounded-full transition-all"
                         style={{
@@ -128,10 +116,7 @@ export function ForecastPage() {
                         }}
                       />
                     </div>
-                    <span
-                      className="w-9 shrink-0 text-right text-sm font-bold"
-                      style={{ color: aqiColor(d.aqiMax) }}
-                    >
+                    <span className="w-9 shrink-0 text-right font-bold tabular-nums">
                       {d.aqiMax}
                     </span>
                   </button>
@@ -140,19 +125,7 @@ export function ForecastPage() {
             </div>
           </div>
 
-          {/* Legenda */}
-          <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-aqi-good" /> Baik
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-aqi-moderate" /> Sedang
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-aqi-sensitive" /> Sensitif ke atas
-            </span>
-          </div>
-          <p className="mt-4 text-[11px] text-slate">Model: {forecast.data?.modelVersion}</p>
+          <p className="mt-6 text-sm text-slate">Model: {forecast.data?.modelVersion}</p>
         </>
       )}
     </div>

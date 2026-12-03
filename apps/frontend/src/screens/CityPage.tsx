@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { AqiGauge } from "@/components/AqiGauge";
 import { ArrowLeftIcon } from "@/components/icons";
 import { AqiBadge, Button, Skeleton, StateMessage } from "@/components/ui";
 import { useActiveLocation } from "@/lib/activeLocation";
@@ -40,27 +39,26 @@ export function CityPage({ id }: { id: number }) {
       ) : !current.data ? (
         <div className="mt-4 space-y-6" aria-busy="true">
           <Skeleton className="h-14 w-48" />
-          <Skeleton className="mx-auto h-50 w-50 rounded-full" />
+          <Skeleton className="h-24 w-40" />
         </div>
       ) : (
         <>
-          <h1 className="mt-2 font-outfit text-3xl font-black text-foreground">
+          <h1 className="mt-2 text-3xl font-bold text-foreground">
             {current.data.location.name}
           </h1>
           <p className="text-sm text-slate">{current.data.location.province}</p>
 
-          <div className="mt-6 flex flex-col items-center text-center">
-            <AqiGauge aqi={current.data.reading.aqi} />
-            <p className="mt-4 max-w-xs text-sm leading-relaxed text-slate">
-              {aqiInfo(current.data.reading.aqi).advice}
-            </p>
-            <p className="mt-2 text-xs text-slate">
-              {current.data.reading.stale && "Data lama · "}
-              Diperbarui {formatRelative(current.data.reading.observedAt)}
-            </p>
-          </div>
+          <p className="mt-6 flex items-end gap-3">
+            <span className="text-8xl font-bold leading-[0.8] tracking-tighter">{current.data.reading.aqi}</span>
+            <AqiBadge aqi={current.data.reading.aqi} />
+          </p>
+          <p className="mt-5 text-lg leading-relaxed">{aqiInfo(current.data.reading.aqi).advice}</p>
+          <p className="mt-1 text-slate">
+            {current.data.reading.stale && "Data lama. "}
+            Diperbarui {formatRelative(current.data.reading.observedAt)}.
+          </p>
 
-          <div className="mt-6 grid gap-3 sm:grid-cols-2">
+          <div className="mt-6 flex flex-col gap-3">
             <FavoriteButton locationId={id} />
             <Button
               variant="secondary"
@@ -73,7 +71,7 @@ export function CityPage({ id }: { id: number }) {
             </Button>
           </div>
 
-          <h2 className="mb-2 mt-8 font-outfit text-lg font-bold text-foreground">Prakiraan AQI tertinggi</h2>
+          <h2 className="mb-2 mt-8 text-lg font-bold text-foreground">Prakiraan AQI tertinggi</h2>
           {forecast.status === "error" ? (
             <StateMessage
               tone="error"
@@ -86,7 +84,7 @@ export function CityPage({ id }: { id: number }) {
           ) : forecast.data.daily.length === 0 ? (
             <StateMessage title="Prakiraan belum tersedia" />
           ) : (
-            <ul className="divide-y divide-white/10 border-y border-white/10">
+            <ul className="divide-y divide-foreground/10 border-y border-foreground/10">
               {forecast.data.daily.map((d) => {
                 const { day, date } = formatCalendarDay(d.date);
                 return (
@@ -145,7 +143,7 @@ function FavoriteButton({ locationId }: { locationId: number }) {
         {saved ? "Hapus dari favorit" : "Simpan ke favorit"}
       </Button>
       {error && (
-        <p role="alert" className="mt-2 text-sm text-red-400">
+        <p role="alert" className="mt-2 text-sm text-red-700">
           {error}
         </p>
       )}

@@ -15,7 +15,7 @@ export const NAV_ITEMS: { href: string; label: string; Icon: typeof HomeIcon }[]
 export function BottomNav({ activeHref }: { activeHref: string | undefined }) {
   return (
     <nav
-      className="lg:hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 rounded-full border border-white/10 bg-background/80 px-2 py-2 shadow-2xl backdrop-blur-xl"
+      className="lg:hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 rounded-full border border-foreground/10 bg-white px-2 py-2 shadow-lg"
       aria-label="Navigasi utama"
     >
       {NAV_ITEMS.map(({ href, label, Icon }) => {
@@ -25,7 +25,7 @@ export function BottomNav({ activeHref }: { activeHref: string | undefined }) {
             key={href}
             href={href}
             className={`flex h-11 w-11 items-center justify-center rounded-full transition-all ${
-              isActive ? "bg-primary/20 text-primary" : "text-slate hover:bg-white/10"
+              isActive ? "bg-primary/20 text-primary" : "text-slate hover:bg-foreground/10"
             }`}
             aria-current={isActive ? "page" : undefined}
             aria-label={label}
