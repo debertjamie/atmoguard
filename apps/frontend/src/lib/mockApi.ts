@@ -223,7 +223,7 @@ function favorite(locationId: number): Favorite {
 
 const id = (args: Args, key: string) => Number(args.params?.[key]);
 
-/** Satu sekolah untuk setiap status: /sekolah/1 sampai /sekolah/3. */
+/** Satu sekolah untuk setiap status: /sekolah/1 sampai /sekolah/4. */
 const SCHOOLS = [
   fixtures.fixtureSchoolStatus,
   {
@@ -237,6 +237,12 @@ const SCHOOLS = [
     status: "pindah_ke_dalam",
     reason: "Udara diperkirakan tidak sehat selama jam sekolah. Olahraga dan upacara dilakukan di dalam ruangan.",
     aqi: 165,
+  },
+  {
+    schoolName: "SDN 4 Palangkaraya",
+    status: "pindah_ke_dalam",
+    reason: "Asap pekat diperkirakan bertahan sepanjang hari.",
+    aqi: 245,
   },
 ];
 
