@@ -1,7 +1,8 @@
 "use client";
 
-import { ispuInfo, type Location, type PollutantKey } from "@atmoguard/shared";
+import { ispuInfo, type PollutantKey } from "@atmoguard/shared";
 import Link from "next/link";
+import { useEffect, useRef, type ReactNode } from "react";
 import {
   ChevronRightIcon,
   DropletIcon,
@@ -39,7 +40,7 @@ const POLLUTANTS: { key: PollutantKey; label: string; sub: string }[] = [
 
 export function HomePage() {
   const { user } = useSession();
-  const { locationId, setLocationId, here, locating } = useActiveLocation();
+  const { locationId, chosenId, setLocationId, here, geo } = useActiveLocation();
 
   const favorites = useApi("listFavorites", {});
   const idParams = locationId ? { params: { id: locationId } } : null;
@@ -50,12 +51,6 @@ export function HomePage() {
   const failed = current.status === "error" ? current : locationId === null && here.status === "error" ? here : null;
   const reading = current.data?.reading;
   const info = reading && aqiInfo(reading.aqi);
-  // Urutan tetap: lokasi pengguna, lalu favorit. Memilih kota tidak memindahkannya.
-  const locations = uniqueLocations([
-    here.data?.location,
-    ...(favorites.data?.favorites.map((f) => f.location) ?? []),
-    current.data?.location,
-  ]);
 
   return (
     <>
@@ -71,21 +66,20 @@ export function HomePage() {
             role="group"
             aria-label="Pilih lokasi"
           >
-            {locations.map((l) => (
-              <button
-                key={l.id}
-                type="button"
-                onClick={() => setLocationId(l.id)}
-                aria-pressed={l.id === locationId}
-                className="min-h-11 shrink-0 rounded-full border border-current px-4 text-base font-medium hover:underline focus-visible:outline-(--sky-ink) aria-pressed:border-(--sky-ink) aria-pressed:bg-(--sky-ink) aria-pressed:text-(--sky)"
-              >
+            <CityButton selected={chosenId === null} onClick={() => setLocationId(null)}>
+              Lokasi saya
+            </CityButton>
+            {favorites.data?.favorites.map(({ location: l }) => (
+              <CityButton key={l.id} selected={chosenId === l.id} onClick={() => setLocationId(l.id)}>
                 {l.name}
-              </button>
+              </CityButton>
             ))}
           </div>
-          {locating && here.data?.location.id === locationId && (
+          {chosenId === null && geo !== "found" && (
             <p className="mt-2 text-base" role="status">
-              Izinkan akses lokasi untuk melihat udara di sekitarmu.
+              {geo === "searching"
+                ? "Izinkan akses lokasi untuk melihat udara di sekitarmu."
+                : "Lokasimu belum bisa dibaca, jadi yang tampil Jakarta Barat. Izinkan akses lokasi di browser."}
             </p>
           )}
 
@@ -109,7 +103,9 @@ export function HomePage() {
                 <span className="text-9xl font-bold leading-[0.8] tracking-tighter">{reading.aqi}</span>
                 <span className="text-base font-medium leading-none">US AQI</span>
               </p>
-              <p className="mt-4 text-lg font-bold leading-tight">{info.label}</p>
+              <p className="mt-4 text-lg font-bold leading-tight">
+                {info.label} di {current.data?.location.name}
+              </p>
               <p className="text-base">
                 {reading.ispu !== null && `ISPU ${reading.ispu} (${ispuInfo(reading.ispu).label}). `}
                 {reading.stale && "Data lama. "}
@@ -127,16 +123,11 @@ export function HomePage() {
       </section>
 
       <div id="detail" className="mx-auto w-full max-w-2xl xl:max-w-5xl space-y-10 px-5 py-10 sm:px-6 lg:px-8">
-        <Link
-          href="/rencana"
-          className="flex items-center gap-3 border-y border-foreground/15 py-4 transition-colors hover:bg-foreground/5 active:bg-foreground/10"
-        >
-          <span className="flex-1">
-            <span className="block text-lg font-bold">Rencana hari ini</span>
-            <span className="block text-base text-slate">Lihat jam yang aman untuk beraktivitas</span>
-          </span>
-          <ChevronRightIcon className="h-5 w-5 shrink-0 text-slate" aria-hidden="true" />
-        </Link>
+        <nav aria-label="Harianmu" className="divide-y divide-foreground/15 border-y border-foreground/15">
+          <DailyLink href="/rencana" title="Rencana hari ini" body="Lihat jam yang aman untuk beraktivitas" />
+          <DailyLink href="/asap" title="Peta asap" body="Cek apakah asap kebakaran menuju kotamu" />
+          <DailyLink href="/gejala" title="Catat gejala" body="Apa yang kamu rasakan hari ini?" />
+        </nav>
 
         <section>
           <h2 className="text-xl font-bold">Tujuh hari terakhir</h2>
@@ -238,11 +229,47 @@ function Tip({ icon, title, body }: { icon: keyof typeof TIP_ICON; title: string
   );
 }
 
-function uniqueLocations(list: (Location | undefined)[]): Location[] {
-  const seen = new Set<number>();
-  return list.filter((l): l is Location => {
-    if (!l || seen.has(l.id)) return false;
-    seen.add(l.id);
-    return true;
-  });
+function CityButton({
+  selected,
+  onClick,
+  children,
+}: {
+  selected: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLButtonElement>(null);
+  // Hanya saat pertama tampil, supaya daftar tidak bergeser ketika kotanya diklik.
+  useEffect(() => {
+    const el = ref.current;
+    const list = el?.parentElement;
+    if (selected && el && list) list.scrollLeft = el.offsetLeft - (list.clientWidth - el.offsetWidth) / 2;
+  }, []);
+
+  return (
+    <button
+      ref={ref}
+      type="button"
+      onClick={onClick}
+      aria-pressed={selected}
+      className="min-h-11 shrink-0 rounded-full border border-current px-4 text-base font-medium hover:underline focus-visible:outline-(--sky-ink) aria-pressed:border-(--sky-ink) aria-pressed:bg-(--sky-ink) aria-pressed:text-(--sky)"
+    >
+      {children}
+    </button>
+  );
+}
+
+function DailyLink({ href, title, body }: { href: string; title: string; body: string }) {
+  return (
+    <Link
+      href={href}
+      className="flex items-center gap-3 py-4 transition-colors hover:bg-foreground/5 active:bg-foreground/10"
+    >
+      <span className="flex-1">
+        <span className="block text-lg font-bold">{title}</span>
+        <span className="block text-base text-slate">{body}</span>
+      </span>
+      <ChevronRightIcon className="h-5 w-5 shrink-0 text-slate" aria-hidden="true" />
+    </Link>
+  );
 }
