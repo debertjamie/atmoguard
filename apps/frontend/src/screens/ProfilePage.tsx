@@ -154,7 +154,11 @@ export function ProfilePage() {
         </form>
       </dialog>
 
-      <p className="mt-6 text-center text-xs text-slate">AtmoGuard v1.0.0 · Kelompok Dua Empat</p>
+      <p className="mt-4 text-center">
+        <Link href="/tentang" className="inline-flex min-h-11 items-center font-bold underline">
+          Tentang AtmoGuard
+        </Link>
+      </p>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { LogoMark } from "@/components/Logo";
 import { MegaMendung } from "@/components/MegaMendung";
@@ -47,6 +48,12 @@ export function LandingScreen({ onGetStarted }: { onGetStarted: () => void }) {
         >
           Mulai
         </button>
+        <Link
+          href="/tentang"
+          className="mt-2 flex min-h-11 w-fit items-center text-lg font-bold underline focus-visible:outline-(--sky-ink)"
+        >
+          Tentang AtmoGuard
+        </Link>
       </div>
       <MegaMendung aqi={aqi} />
     </div>
