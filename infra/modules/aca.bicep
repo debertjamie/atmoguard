@@ -61,6 +61,10 @@ resource acaEnv 'Microsoft.App/managedEnvironments@2024-03-01' = {
       infrastructureSubnetId: snetAcaId
       internal: internalIngress
     }
+    // Wajib karena subnet didelegasikan ke Microsoft.App/environments.
+    workloadProfiles: [
+      { name: 'Consumption', workloadProfileType: 'Consumption' }
+    ]
   }
 }
 
