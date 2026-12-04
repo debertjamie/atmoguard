@@ -49,6 +49,14 @@ export function ForecastPage() {
             action={{ label: "Coba lagi", onClick: forecast.reload }}
           />
         </div>
+      ) : forecast.status === "success" && days.length === 0 ? (
+        <div className="mt-6">
+          <StateMessage
+            title="Prakiraan belum tersedia"
+            description="Prakiraan untuk kota ini sedang disiapkan. Coba lagi nanti."
+            action={{ label: "Coba lagi", onClick: forecast.reload }}
+          />
+        </div>
       ) : !active || !worst ? (
         <div className="mt-5 space-y-4" aria-busy="true">
           <Skeleton className="h-20" />

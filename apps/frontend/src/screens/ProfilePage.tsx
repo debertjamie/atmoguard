@@ -14,7 +14,7 @@ import { useSession } from "@/lib/session";
 import { useApi } from "@/lib/useApi";
 
 const PREF_ROWS: { key: keyof NotificationPrefs; title: string; subtitle: string }[] = [
-  { key: "realtime", title: "Peringatan Push", subtitle: "Peringatan AQI seketika" },
+  { key: "realtime", title: "Peringatan Udara", subtitle: "Saat udara di kotamu memburuk" },
   { key: "daily", title: "Ringkasan Pagi", subtitle: "Ringkasan harian pukul 07.00" },
   { key: "forecast", title: "Peringatan Prakiraan", subtitle: "Peringatan dini hari dengan udara buruk" },
   { key: "weekly", title: "Laporan Mingguan", subtitle: "Ringkasan kualitas udara" },
@@ -154,7 +154,11 @@ export function ProfilePage() {
         </form>
       </dialog>
 
-      <p className="mt-6 text-center text-xs text-slate">AtmoGuard v1.0.0 · Kelompok Dua Empat</p>
+      <p className="mt-4 text-center">
+        <Link href="/tentang" className="inline-flex min-h-11 items-center font-bold underline">
+          Tentang AtmoGuard
+        </Link>
+      </p>
     </div>
   );
 }

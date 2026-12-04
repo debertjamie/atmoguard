@@ -3,6 +3,7 @@
 import { ClerkProvider, useClerk, useUser } from "@clerk/nextjs";
 import { idID } from "@clerk/localizations/id-ID";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { ALERTS_KEY } from "./alerts";
 import { isMockApi, setTokenGetter } from "./api";
 import { mockCurrentUser, mockSignIn, mockSignOut } from "./mockApi";
 
@@ -74,13 +75,26 @@ function ClerkSession({ children }: { children: ReactNode }) {
 
   // `user` baru diisi setelah token siap, supaya permintaan pertama tidak terkena 401.
   useEffect(() => {
-    if (!isLoaded) return;
+    if (!isLoaded) {
+      // Clerk tidak bisa dimuat tanpa internet. Pengguna terakhir tetap bisa melihat data yang tersimpan.
+      const saved = navigator.onLine ? null : localStorage.getItem(LAST_USER_KEY);
+      if (!saved) return;
+      setSession({ ready: true, user: JSON.parse(saved) });
+      const reload = () => window.location.reload();
+      window.addEventListener("online", reload);
+      return () => window.removeEventListener("online", reload);
+    }
+    if (userId) localStorage.setItem(LAST_USER_KEY, JSON.stringify({ displayName, email }));
+    else clearDeviceData();
     setTokenGetter(async () => (await clerk.session?.getToken()) ?? null);
     if (userId && isMockApi && mockCurrentUser()?.email !== email) mockSignIn(displayName, email, true);
     setSession({ ready: true, user: userId ? { displayName, email } : null });
   }, [isLoaded, clerk, userId, displayName, email]);
 
-  const signOut = useCallback(() => clerk.signOut({ redirectUrl: "/masuk" }), [clerk]);
+  const signOut = useCallback(async () => {
+    clearDeviceData();
+    await clerk.signOut({ redirectUrl: "/masuk" });
+  }, [clerk]);
 
   return (
     <SessionContext.Provider value={{ ...session, signOut, mockSignIn: noop }}>
@@ -90,6 +104,15 @@ function ClerkSession({ children }: { children: ReactNode }) {
 }
 
 function noop() {}
+
+const LAST_USER_KEY = "atmoguard.lastUser";
+
+/** Menghapus data pengguna yang tersimpan untuk mode offline. */
+function clearDeviceData() {
+  localStorage.removeItem(LAST_USER_KEY);
+  localStorage.removeItem(ALERTS_KEY);
+  if ("caches" in window) void caches.delete("atmoguard-data");
+}
 
 function MockSession({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
@@ -106,6 +129,7 @@ function MockSession({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    clearDeviceData();
     mockSignOut();
     setUser(null);
   }, []);
