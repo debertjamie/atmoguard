@@ -46,6 +46,22 @@ resource acr 'Microsoft.ContainerRegistry/registries@2023-07-01' existing = {
   name: acrName
 }
 
+// Identitas terpisah, karena izin mengambil image harus ada sebelum aplikasi dibuat.
+resource pullIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: 'id-atmoguard-pull-${env}'
+  location: location
+}
+
+resource acrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(acr.id, pullIdentity.id, acrPullRoleId)
+  scope: acr
+  properties: {
+    roleDefinitionId: acrPullRoleId
+    principalId: pullIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
 resource acaEnv 'Microsoft.App/managedEnvironments@2024-03-01' = {
   name: 'cae-atmoguard-${env}'
   location: location
@@ -72,8 +88,12 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: 'ca-atmoguard-api-${env}'
   location: location
   identity: {
-    type: 'SystemAssigned'
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${pullIdentity.id}': {}
+    }
   }
+  dependsOn: [acrPull]
   properties: {
     managedEnvironmentId: acaEnv.id
     configuration: {
@@ -87,7 +107,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
       registries: [
         {
           server: acrLoginServer
-          identity: 'system'
+          identity: pullIdentity.id
         }
       ]
     }
@@ -122,8 +142,12 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: 'ca-atmoguard-web-${env}'
   location: location
   identity: {
-    type: 'SystemAssigned'
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${pullIdentity.id}': {}
+    }
   }
+  dependsOn: [acrPull]
   properties: {
     managedEnvironmentId: acaEnv.id
     configuration: {
@@ -137,7 +161,7 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
       registries: [
         {
           server: acrLoginServer
-          identity: 'system'
+          identity: pullIdentity.id
         }
       ]
     }
@@ -161,26 +185,6 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
         maxReplicas: 2
       }
     }
-  }
-}
-
-resource apiAcrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(acr.id, apiApp.id, acrPullRoleId)
-  scope: acr
-  properties: {
-    roleDefinitionId: acrPullRoleId
-    principalId: apiApp.identity.principalId
-    principalType: 'ServicePrincipal'
-  }
-}
-
-resource webAcrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(acr.id, webApp.id, acrPullRoleId)
-  scope: acr
-  properties: {
-    roleDefinitionId: acrPullRoleId
-    principalId: webApp.identity.principalId
-    principalType: 'ServicePrincipal'
   }
 }
 
