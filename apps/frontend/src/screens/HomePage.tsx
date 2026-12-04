@@ -2,7 +2,7 @@
 
 import { ispuInfo, type PollutantKey } from "@atmoguard/shared";
 import Link from "next/link";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ChevronRightIcon,
   DropletIcon,
@@ -96,6 +96,7 @@ export function HomePage() {
             <div className="mt-5" aria-busy="true">
               <Skeleton className="h-28 w-44" />
               <Skeleton className="mt-4 h-6 w-32" />
+              <SlowNotice />
             </div>
           ) : (
             <div className="mt-5">
@@ -181,6 +182,20 @@ export function HomePage() {
         )}
       </div>
     </>
+  );
+}
+
+/** Muncul kalau data belum datang setelah lima detik. */
+function SlowNotice() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 5000);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <p role="status" className="mt-4 text-lg">
+      {slow && "Server sedang lambat. Mohon tunggu sebentar."}
+    </p>
   );
 }
 
