@@ -82,9 +82,22 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       - name: Deploy Bicep
+        env:
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          WA_ENCRYPTION_KEY: ${{ secrets.WA_ENCRYPTION_KEY }}
         run: |
+          # Pertahankan image yang sedang jalan, kalau tidak aplikasi kembali ke image contoh.
+          images=()
+          for pair in api:backendImage web:frontendImage; do
+            image=$(az containerapp show -n "ca-atmoguard-${pair%%:*}-${{ vars.ENV_SUFFIX }}" -g "${{ vars.RESOURCE_GROUP }}" \
+              --query 'properties.template.containers[0].image' -o tsv 2>/dev/null || true)
+            if [ -n "$image" ]; then images+=(--parameters "${pair#*:}=$image"); fi
+          done
           az deployment group create \
             --name "atmoguard-${{ github.run_number }}" \
             --resource-group "${{ vars.RESOURCE_GROUP }}" \
             --template-file infra/main.bicep \
-            --parameters "infra/env/${{ vars.ENV_SUFFIX }}.bicepparam"
+            --parameters "infra/env/${{ vars.ENV_SUFFIX }}.bicepparam" \
+            "${images[@]}"
