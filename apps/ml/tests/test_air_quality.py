@@ -2,8 +2,8 @@ import os
 import sys
 from unittest.mock import MagicMock, patch
 
-from fastapi.testclient import TestClient
 import pandas as pd
+from fastapi.testclient import TestClient
 
 ML_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ML_DIR not in sys.path:

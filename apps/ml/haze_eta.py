@@ -1,6 +1,6 @@
-from datetime import UTC, datetime, timedelta
 import logging
 import math
+from datetime import UTC, datetime, timedelta
 
 import requests
 
