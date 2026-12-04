@@ -2,6 +2,7 @@
 
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
 import { aqiInfo } from "@/lib/aqi";
+import { CheckIcon } from "./icons";
 
 type ButtonVariant = "primary" | "secondary" | "ghost";
 
@@ -111,6 +112,37 @@ export function AqiBadge({
       {showValue && <span className="font-bold">{aqi}</span>}
       {short ? info.shortLabel : info.label}
     </span>
+  );
+}
+
+/** Baris pilihan dengan tanda centang. */
+export function CheckOption({
+  label,
+  selected,
+  onClick,
+}: {
+  label: string;
+  selected: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={selected}
+      className={`flex w-full items-center justify-between rounded-2xl border p-4 text-left transition-all ${
+        selected ? "border-primary bg-primary/10" : "border-foreground/20 bg-white hover:border-foreground/40"
+      }`}
+    >
+      <span className="text-base font-semibold text-foreground">{label}</span>
+      <span
+        className={`flex h-6 w-6 items-center justify-center rounded-full border-2 transition-all ${
+          selected ? "border-primary bg-primary text-white" : "border-foreground/20 text-transparent"
+        }`}
+      >
+        <CheckIcon className="h-3.5 w-3.5" strokeWidth={3} />
+      </span>
+    </button>
   );
 }
 

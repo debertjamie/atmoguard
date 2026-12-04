@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AqiBadge, Button, Switch } from "@/components/ui";
-import { ArrowLeftIcon, CheckIcon } from "@/components/icons";
+import { AqiBadge, Button, CheckOption, Switch } from "@/components/ui";
+import { ArrowLeftIcon } from "@/components/icons";
 import type { HealthCondition, Profile } from "@atmoguard/shared";
 import { HEALTH_CONDITIONS, THRESHOLD_OPTIONS } from "@/lib/data";
 import { aqiColor } from "@/lib/aqi";
@@ -88,33 +88,9 @@ export function OnboardingScreen({ onBack, onComplete, saving, error }: Onboardi
           <h1 className="text-2xl font-bold text-foreground">Profil Kesehatan</h1>
           <p className="mt-1 text-sm text-slate">Bantu kami menyesuaikan peringatan dengan kondisi kesehatanmu</p>
           <div className="mt-6 space-y-2.5">
-            {HEALTH_CONDITIONS.map(({ id, label }) => {
-              const selected = conditions.includes(id);
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => toggleCondition(id)}
-                  aria-pressed={selected}
-                  className={`flex w-full items-center justify-between rounded-2xl border p-4 text-left transition-all ${
-                    selected
-                      ? "border-primary bg-primary/10"
-                      : "border-foreground/20 bg-white hover:border-foreground/20"
-                  }`}
-                >
-                  <span className="text-base font-semibold text-foreground">{label}</span>
-                  <span
-                    className={`flex h-6 w-6 items-center justify-center rounded-full border-2 transition-all ${
-                      selected
-                        ? "border-primary bg-primary text-white"
-                        : "border-foreground/20 text-transparent"
-                    }`}
-                  >
-                    <CheckIcon className="h-3.5 w-3.5" strokeWidth={3} />
-                  </span>
-                </button>
-              );
-            })}
+            {HEALTH_CONDITIONS.map(({ id, label }) => (
+              <CheckOption key={id} label={label} selected={conditions.includes(id)} onClick={() => toggleCondition(id)} />
+            ))}
           </div>
         </div>
       ) : (
