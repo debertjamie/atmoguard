@@ -1,5 +1,5 @@
 # Build context: root repo (monorepo npm workspaces).
-FROM node:24-alpine AS build
+FROM node:25-alpine AS build
 WORKDIR /repo
 COPY package.json package-lock.json ./
 COPY apps/backend/package.json apps/backend/
@@ -12,7 +12,7 @@ RUN npm run build --workspace=@atmoguard/shared \
  && npm run build --workspace=@atmoguard/backend \
  && npm ci --workspace=@atmoguard/backend --workspace=@atmoguard/shared --omit=dev
 
-FROM node:24-alpine AS runner
+FROM node:25-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production PORT=5000
 RUN addgroup -S app && adduser -S app -G app
