@@ -10,7 +10,12 @@ RUN npm ci --workspace=@atmoguard/frontend --workspace=@atmoguard/shared
 
 FROM node:24-alpine AS build
 WORKDIR /repo
-ENV NEXT_TELEMETRY_DISABLED=1
+# NEXT_PUBLIC_* ditanam ke JavaScript saat build, jadi tidak bisa diisi saat container jalan.
+ARG NEXT_PUBLIC_API_URL
+ARG NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
+    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
 COPY --from=deps /repo/node_modules ./node_modules
 COPY package.json package-lock.json ./
 COPY packages/shared ./packages/shared

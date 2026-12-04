@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Blue/green deploy untuk Azure Container Apps (revision mode: multiple).
-# Env: RG, ENV_SUFFIX, ACR, TAG, PUBLIC_URL
+# Env: RG, ENV_SUFFIX, ACR, TAG, PUBLIC_URL, API_URL
 set -euo pipefail
 
 SUFFIX="g${TAG:0:7}"
@@ -60,7 +60,7 @@ deploy web atmoguard-frontend
 
 echo "Smoke testing $PUBLIC_URL"
 for i in $(seq 1 10); do
-  if curl -fsS --max-time 10 "$PUBLIC_URL/api/health" >/dev/null \
+  if curl -fsS --max-time 10 "$API_URL/api/health" >/dev/null \
      && curl -fsS --max-time 10 -o /dev/null "$PUBLIC_URL/"; then
     echo "Smoke test passed"
     exit 0

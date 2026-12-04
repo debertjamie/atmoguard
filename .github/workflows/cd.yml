@@ -10,6 +10,8 @@ name: CD
 #   vars.RESOURCE_GROUP      contoh: rg-atmoguard-stg / rg-atmoguard-prod
 #   vars.ENV_SUFFIX          contoh: stg / prod
 #   vars.PUBLIC_URL          contoh: https://staging.atmoguard.example
+#   vars.API_URL             alamat container API (output apiFqdn dari Bicep), contoh: https://api.example
+#   vars.CLERK_PUBLISHABLE_KEY  pk_..., bukan secret
 # Container App diberi nama ca-atmoguard-<app>-<ENV_SUFFIX> dengan revision mode "multiple".
 #
 # Workflow ini baru aktif setelah repository variable AZURE_DEPLOY_ENABLED = true
@@ -43,6 +45,13 @@ jobs:
       matrix:
         app: [frontend, backend]
     steps:
+      # Tanpa dua nilai ini, frontend diam-diam memakai data dan login tiruan.
+      - name: Check frontend variables
+        run: test -n "$API_URL" && test -n "$CLERK_PUBLISHABLE_KEY"
+        env:
+          API_URL: ${{ vars.API_URL }}
+          CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
+
       - uses: actions/checkout@v5
 
       - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
@@ -63,6 +72,10 @@ jobs:
           push: true
           provenance: true
           sbom: true
+          # shortcut: alamat API staging ikut tertanam di image, buat build terpisah saat production disiapkan.
+          build-args: |
+            NEXT_PUBLIC_API_URL=${{ vars.API_URL }}
+            NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=${{ vars.CLERK_PUBLISHABLE_KEY }}
           tags: |
             ${{ vars.ACR_NAME }}.azurecr.io/atmoguard-${{ matrix.app }}:${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.app }}
@@ -113,6 +126,7 @@ jobs:
           ACR: ${{ vars.ACR_NAME }}
           TAG: ${{ github.sha }}
           PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+          API_URL: ${{ vars.API_URL }}
 
   deploy-production:
     name: Deploy production
@@ -149,3 +163,4 @@ jobs:
           ACR: ${{ vars.ACR_NAME }}
           TAG: ${{ github.sha }}
           PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+          API_URL: ${{ vars.API_URL }}
