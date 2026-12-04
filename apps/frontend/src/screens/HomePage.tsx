@@ -185,7 +185,7 @@ export function HomePage() {
 }
 
 /** Satu batang per hari kalender WIB; hari tanpa data tetap punya tempat. */
-function WeekBars({ points }: { points: { at: string; aqi: number }[] }) {
+export function WeekBars({ points }: { points: { at: string; aqi: number }[] }) {
   const max = new Map<string, number>();
   for (const p of points) {
     const date = wibDate(Date.parse(p.at));
@@ -204,7 +204,7 @@ function WeekBars({ points }: { points: { at: string; aqi: number }[] }) {
           <span className="flex h-36 flex-col justify-end">
             <span className="font-bold tabular-nums">{aqi ?? "–"}</span>
             {aqi !== undefined && (
-              <span style={{ height: `${(aqi / top) * 80}%`, backgroundColor: aqiColor(aqi) }} />
+              <span className="print:[print-color-adjust:exact]" style={{ height: `${(aqi / top) * 80}%`, backgroundColor: aqiColor(aqi) }} />
             )}
           </span>
           <span className={`mt-1 text-sm ${i === 6 ? "font-bold" : "text-slate"}`}>
