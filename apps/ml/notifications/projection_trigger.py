@@ -62,7 +62,7 @@ def _fetch_open_meteo_aqi_forecast(
         matched = df_fc[df_fc["time"] == target_time]
         if matched.empty:
             return None
-        return max(0, int(round(float(matched.iloc[-1]["us_aqi"]))))
+        return max(0, round(float(matched.iloc[-1]["us_aqi"])))
     except (requests.RequestException, ValueError, KeyError, TypeError) as e:
         logger.warning("Gagal mengambil forecast us_aqi Open-Meteo: %s", e)
         return None
@@ -100,7 +100,7 @@ def predict_and_trigger(
                 }
             ]
         )
-        projected_aqi = max(0, int(round(float(_LOADED_MODEL.predict(input_data)[0]))))
+        projected_aqi = max(0, round(float(_LOADED_MODEL.predict(input_data)[0])))
         projection_source = "mlr_model"
     else:
         raw_time = (
