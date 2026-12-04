@@ -24,8 +24,7 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
 RUN addgroup -S app && adduser -S app -G app
 COPY --from=build --chown=app:app /repo/apps/frontend/.next/standalone ./
 COPY --from=build --chown=app:app /repo/apps/frontend/.next/static ./apps/frontend/.next/static
-# Jika nanti ada folder public/ (ikon PWA, manifest), tambahkan:
-# COPY --from=build --chown=app:app /repo/apps/frontend/public ./apps/frontend/public
+COPY --from=build --chown=app:app /repo/apps/frontend/public ./apps/frontend/public
 USER app
 EXPOSE 3000
 CMD ["node", "apps/frontend/server.js"]

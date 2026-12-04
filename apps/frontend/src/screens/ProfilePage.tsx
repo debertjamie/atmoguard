@@ -14,7 +14,7 @@ import { useSession } from "@/lib/session";
 import { useApi } from "@/lib/useApi";
 
 const PREF_ROWS: { key: keyof NotificationPrefs; title: string; subtitle: string }[] = [
-  { key: "realtime", title: "Peringatan Push", subtitle: "Peringatan AQI seketika" },
+  { key: "realtime", title: "Peringatan Udara", subtitle: "Saat udara di kotamu memburuk" },
   { key: "daily", title: "Ringkasan Pagi", subtitle: "Ringkasan harian pukul 07.00" },
   { key: "forecast", title: "Peringatan Prakiraan", subtitle: "Peringatan dini hari dengan udara buruk" },
   { key: "weekly", title: "Laporan Mingguan", subtitle: "Ringkasan kualitas udara" },
