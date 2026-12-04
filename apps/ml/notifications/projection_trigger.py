@@ -1,9 +1,11 @@
+from datetime import timedelta
 import logging
 import os
 import sys
 
 import joblib
 import pandas as pd
+import requests
 
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 ML_DIR = os.path.dirname(CURRENT_DIR)
@@ -23,6 +25,49 @@ def is_model_loaded() -> bool:
     return _LOADED_MODEL is not None
 
 
+def _fetch_open_meteo_aqi_forecast(
+    lat: float,
+    lon: float,
+    base_time: pd.Timestamp,
+    forecast_hours: int,
+) -> int | None:
+    """Mengambil nilai forecast us_aqi bawaan Open-Meteo untuk +forecast_hours jam."""
+    ts = pd.Timestamp(base_time)
+    if ts.tzinfo is None:
+        ts = ts.tz_localize("UTC")
+    else:
+        ts = ts.tz_convert("UTC")
+    target_time = ts.floor("h") + timedelta(hours=forecast_hours)
+
+    url = "https://air-quality-api.open-meteo.com/v1/air-quality"
+    params = {
+        "latitude": lat,
+        "longitude": lon,
+        "hourly": ["us_aqi"],
+        "timezone": "GMT",
+    }
+    try:
+        res = requests.get(url, params=params, timeout=10)
+        res.raise_for_status()
+        hourly = res.json().get("hourly", {})
+        times = hourly.get("time") or []
+        aqi_values = hourly.get("us_aqi") or []
+        if not times or not aqi_values or len(times) != len(aqi_values):
+            return None
+
+        df_fc = pd.DataFrame(
+            {"time": pd.to_datetime(times, utc=True), "us_aqi": aqi_values}
+        )
+        df_fc = df_fc.dropna(subset=["us_aqi"]).sort_values("time")
+        matched = df_fc[df_fc["time"] == target_time]
+        if matched.empty:
+            return None
+        return max(0, int(round(float(matched.iloc[-1]["us_aqi"]))))
+    except (requests.RequestException, ValueError, KeyError, TypeError) as e:
+        logger.warning("Gagal mengambil forecast us_aqi Open-Meteo: %s", e)
+        return None
+
+
 def predict_and_trigger(
     lat: float,
     lon: float,
@@ -30,40 +75,58 @@ def predict_and_trigger(
     threshold_aqi: int = 100,
     current_data: pd.Series | dict | None = None,
 ) -> dict | None:
-    if _LOADED_MODEL is None:
-        logger.warning(
-            "Model MLR belum ditemukan di %s. Jalankan 'train_mlr.py' terlebih dahulu.",
-            MODEL_PATH,
-        )
-        return None
-
+    """Menghitung proyeksi AQI (+forecast_hours jam) dan memicu notifikasi bila perlu."""
     if current_data is None:
         current_data = fetch_and_clean_air_quality(lat, lon)
     if current_data is None:
-        logger.error("Gagal mengambil data real-time untuk prediksi MLR.")
+        logger.error("Gagal mengambil data real-time untuk prediksi AQI.")
         return None
 
-    input_data = pd.DataFrame(
-        [
-            {
-                "pm2_5": current_data["PM2.5 (µg/m³)"],
-                "pm10": current_data["PM10 (µg/m³)"],
-                "carbon_dioxide": current_data["CO2 (ppm)"],
-                "ozone": current_data["O3 (µg/m³)"],
-                "us_aqi": current_data["AQI_US"],
-            }
-        ]
-    )
-
     current_aqi = int(current_data["AQI_US"])
-    projected_aqi = max(0, round(_LOADED_MODEL.predict(input_data)[0]))
+    pm2_5_val = float(current_data["PM2.5 (µg/m³)"])
+    pm10_val = float(current_data["PM10 (µg/m³)"])
+    o3_val = float(current_data["O3 (µg/m³)"])
+    co2_val = float(current_data["CO2 (ppm)"])
+
+    if _LOADED_MODEL is not None:
+        input_data = pd.DataFrame(
+            [
+                {
+                    "pm2_5": pm2_5_val,
+                    "pm10": pm10_val,
+                    "carbon_dioxide": co2_val,
+                    "ozone": o3_val,
+                    "us_aqi": current_aqi,
+                }
+            ]
+        )
+        projected_aqi = max(0, int(round(float(_LOADED_MODEL.predict(input_data)[0]))))
+        projection_source = "mlr_model"
+    else:
+        raw_time = (
+            current_data.get("Waktu")
+            if isinstance(current_data, dict)
+            else current_data["Waktu"]
+            if "Waktu" in current_data
+            else pd.Timestamp.now(tz="UTC").floor("h")
+        )
+        projected_aqi = _fetch_open_meteo_aqi_forecast(
+            lat=lat,
+            lon=lon,
+            base_time=pd.Timestamp(raw_time),
+            forecast_hours=forecast_hours,
+        )
+        if projected_aqi is None:
+            logger.warning(
+                "Model MLR belum tersedia dan forecast +%sh Open-Meteo tidak ditemukan.",
+                forecast_hours,
+            )
+            return None
+        projection_source = "open_meteo_forecast"
+
     delta = round((projected_aqi - current_aqi) / forecast_hours, 2)
 
-    ispu_info = calculate_ispu(
-        current_data["PM2.5 (µg/m³)"],
-        current_data["PM10 (µg/m³)"],
-        current_data["O3 (µg/m³)"],
-    )
+    ispu_info = calculate_ispu(pm2_5_val, pm10_val, o3_val)
 
     triggered = False
     alert_type = "NONE"
@@ -79,7 +142,8 @@ def predict_and_trigger(
         message = f"Terdeteksi lonjakan cepat (+{delta} poin/jam)!"
 
     logger.info(
-        "MLR Prediction | Current AQI: %s | Projected (+%sh): %s | Delta: %s | Triggered: %s",
+        "Projection (%s) | Current AQI: %s | Projected (+%sh): %s | Delta: %s | Triggered: %s",
+        projection_source,
         current_aqi,
         forecast_hours,
         projected_aqi,
@@ -88,6 +152,7 @@ def predict_and_trigger(
     )
 
     return {
+        "source": projection_source,
         "current_aqi": current_aqi,
         "current_ispu": ispu_info["ISPU"],
         "ispu_category": ispu_info["Kategori_ISPU"],
@@ -105,7 +170,8 @@ if __name__ == "__main__":
     lat_val, lon_val = get_user_location()
     result = predict_and_trigger(lat_val, lon_val, forecast_hours=3, threshold_aqi=100)
     if result:
-        print("\n=== HASIL PREDIKSI REAL-TIME (MLR) ===")
+        print("\n=== HASIL PREDIKSI REAL-TIME ===")
+        print(f"Sumber Proyeksi               : {result['source']}")
         print(f"AQI Saat Ini                  : {result['current_aqi']}")
         print(
             f"ISPU Saat Ini                 : {result['current_ispu']} ({result['ispu_category']})"

@@ -1,6 +1,6 @@
+from datetime import UTC, datetime, timedelta
 import logging
 import math
-from datetime import UTC, datetime, timedelta
 
 import requests
 
@@ -35,7 +35,7 @@ def calculate_bearing(lat1: float, lon1: float, lat2: float, lon2: float) -> flo
 
 
 def fetch_current_wind(lat: float, lon: float) -> dict | None:
-    """Mengambil kecepatan angin (km/jam) dan arah angin (derajat) terkini dalam UTC."""
+    """Mengambil kecepatan angin (km/jam) dan arah angin (derajat) pada 120m dalam UTC."""
     url = "https://api.open-meteo.com/v1/forecast"
     params = {
         "latitude": lat,
@@ -65,7 +65,7 @@ def estimate_haze_eta(
     wind_direction_deg: float | None = None,
     max_angle_tolerance: float = 30.0,
 ) -> dict:
-    """Menghitung estimasi waktu kedatangan asap (Haze ETA) dan skor keyakinan (0.0 - 1.0)."""
+    """Menghitung estimasi waktu kedatangan asap (Haze ETA) dari titik sumber ke target."""
     if wind_speed_kmh is None or wind_direction_deg is None:
         wind = fetch_current_wind(source_lat, source_lon)
         if wind is None:
@@ -116,7 +116,7 @@ def estimate_haze_eta(
     effective_speed_kmh = round(wind_speed_kmh * alignment_factor, 2)
     eta_hours = round(distance_km / effective_speed_kmh, 2)
 
-    # Skor keyakinan: keselarasan sudut (60%) + kedekatan jarak skala max 300 km (40%)
+    # Skor keyakinan internal: keselarasan sudut (60%) + kedekatan jarak skala max 300 km (40%)
     distance_factor = max(0.0, 1.0 - (distance_km / 300.0))
     confidence = round((0.6 * alignment_factor) + (0.4 * distance_factor), 2)
 
@@ -132,7 +132,7 @@ def estimate_haze_eta(
         "eta_hours": eta_hours,
         "estimated_arrival_utc": arrival_time.isoformat(),
         "confidence": confidence,
-        "message": f"Asap diproyeksikan tiba dalam {eta_hours} jam (keyakinan {int(confidence * 100)}%).",
+        "message": f"Asap diproyeksikan tiba dalam {eta_hours} jam.",
     }
 
 

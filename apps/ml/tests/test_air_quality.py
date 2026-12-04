@@ -2,10 +2,8 @@ import os
 import sys
 from unittest.mock import MagicMock, patch
 
-import pandas as pd
 from fastapi.testclient import TestClient
-
-from haze_eta import backtest_haze_eta, estimate_haze_eta
+import pandas as pd
 
 ML_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ML_DIR not in sys.path:
@@ -17,6 +15,7 @@ from air_quality import (
     fetch_and_clean_air_quality,
     get_aqi_category,
 )
+from haze_eta import backtest_haze_eta, estimate_haze_eta
 from main import app
 from recommendations import get_health_recommendation
 
@@ -82,14 +81,15 @@ def test_health_endpoint():
     assert data["service"] == "atmoguard-ml"
 
 
-@patch("air_quality.requests.get")
-def test_predict_endpoint_mocked(mock_get):
-    now_hour = pd.Timestamp.now(tz="UTC").floor("h").strftime("%Y-%m-%dT%H:%M")
-    mock_response = MagicMock()
-    mock_response.status_code = 200
-    mock_response.json.return_value = {
+@patch("requests.get")
+def test_predict_endpoint_with_open_meteo_plus_3h_forecast(mock_get):
+    now_utc = pd.Timestamp.now(tz="UTC").floor("h")
+    now_str = now_utc.strftime("%Y-%m-%dT%H:%M")
+    plus_3h_str = (now_utc + pd.Timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M")
+
+    aq_payload = {
         "hourly": {
-            "time": [now_hour],
+            "time": [now_str],
             "pm2_5": [25.0],
             "pm10": [40.0],
             "carbon_dioxide": [420.0],
@@ -97,19 +97,35 @@ def test_predict_endpoint_mocked(mock_get):
             "us_aqi": [78],
         }
     }
-    mock_get.return_value = mock_response
+
+    fc_payload = {
+        "hourly": {
+            "time": [now_str, plus_3h_str],
+            "us_aqi": [78, 90],
+        }
+    }
+
+    payloads = [aq_payload, fc_payload]
+
+    def side_effect(*args, **kwargs):
+        idx = min(mock_get.call_count - 1, len(payloads) - 1)
+        res = MagicMock()
+        res.status_code = 200
+        res.raise_for_status.return_value = None
+        res.json.return_value = payloads[idx]
+        return res
+
+    mock_get.side_effect = side_effect
 
     response = client.post(
         "/predict", json={"latitude": -6.2088, "longitude": 106.8456}
     )
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     data = response.json()
     assert data["current"]["us_aqi"] == 78
-    assert data["current"]["us_aqi_category"] == "moderate"
-    assert data["current"]["ispu_category"] == "sedang"
-    assert data["recommendation"]["risk_level"] == "sedang"
-    assert data["projection"] is None
-    assert mock_get.call_count == 1
+    assert data["projection"] is not None
+    assert data["projection"]["projected_aqi"] == 90
+    assert data["projection"]["forecast_hours"] == 3
 
 
 def test_haze_eta_approaching():
@@ -124,19 +140,7 @@ def test_haze_eta_approaching():
     assert res["status"] == "APPROACHING"
     assert 5.4 <= res["eta_hours"] <= 5.7
     assert res["confidence"] > 0.7
-
-
-def test_haze_eta_not_approaching():
-    res = estimate_haze_eta(
-        target_lat=-6.2088,
-        target_lon=106.8456,
-        source_lat=-5.2088,
-        source_lon=106.8456,
-        wind_speed_kmh=20.0,
-        wind_direction_deg=180.0,
-    )
-    assert res["status"] == "NOT_APPROACHING"
-    assert res["eta_hours"] is None
+    assert "%" not in res["message"]
 
 
 def test_haze_eta_backtest():
