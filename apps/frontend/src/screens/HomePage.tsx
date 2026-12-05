@@ -128,6 +128,7 @@ export function HomePage() {
           <DailyLink href="/rencana" title="Rencana hari ini" body="Lihat jam yang aman untuk beraktivitas" />
           <DailyLink href="/asap" title="Peta asap" body="Cek apakah asap kebakaran menuju kotamu" />
           <DailyLink href="/gejala" title="Catat gejala" body="Apa yang kamu rasakan hari ini?" />
+          <DailyLink href="/udara-bersih" title="Tempat udara bersih" body="Tempat ber-AC terdekat saat udara buruk" />
         </nav>
 
         <section>

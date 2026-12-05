@@ -157,6 +157,13 @@ export const endpoints = {
     auth: "optional",
     response: s.RealtimeNegotiateResponseSchema,
   },
+  listShelters: {
+    method: "GET",
+    path: "/api/v1/shelters",
+    auth: "none",
+    query: s.CurrentAqiQuerySchema,
+    response: s.SheltersResponseSchema,
+  },
 } as const satisfies Record<string, EndpointDef>;
 
 export type EndpointName = keyof typeof endpoints;
