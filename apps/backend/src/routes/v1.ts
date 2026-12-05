@@ -1,3 +1,4 @@
+import { createClerkClient } from "@clerk/backend";
 import { verifyWebhook } from "@clerk/backend/webhooks";
 import { Router } from "express";
 import {
@@ -8,6 +9,7 @@ import {
   CreateCheckinSchema,
   CurrentAqiQuerySchema,
   type CurrentAqiResponse,
+  type DeleteAccountResponse,
   type FavoritesResponse,
   fixtures,
   type ForecastResponse,
@@ -29,16 +31,21 @@ import {
   type SchoolStatusResponse,
   type UpdateProfileBody,
   UpdateProfileBodySchema,
+  type UserExportResponse,
   type WeeklyReportResponse,
 } from "@atmoguard/shared";
 import {
+  checkDbReady,
   findLocationByIdRepo,
   findNearestLocationRepo,
   getAqiHistoryRepo,
   getLatestReadingRepo,
   searchLocationsRepo,
 } from "../db/aqiRepo";
-import { ensureUserByClerkId } from "../db/userRepo";
+import {
+  deleteDbUserByClerkId,
+  ensureUserByClerkId,
+} from "../db/userRepo";
 import {
   type AuthenticatedRequest,
   createAuthMiddleware,
@@ -56,15 +63,22 @@ import {
 import { cache, cacheKeys } from "../services/cache";
 import {
   createCheckin,
+  deleteCheckinsByUser,
+  getCheckinsByUser,
   getPersonalThreshold,
 } from "../services/checkinService";
 import {
   addFavorite,
+  deleteUserMe,
   getFavorites,
   getProfile,
   removeFavorite,
   updateProfile,
 } from "../services/meService";
+import {
+  dispatchSchoolBroadcast,
+  optOutWhatsApp,
+} from "../services/notificationService";
 
 const pushSubscriptionsByUser = new Map<string, PushSubscriptionBody[]>();
 
@@ -72,12 +86,15 @@ export function createV1Router(verifyToken?: TokenVerifier) {
   const router = Router();
   const requireAuth = createAuthMiddleware(verifyToken);
 
-  router.get("/health", (_req, res) => {
+  router.get("/health", async (_req, res) => {
+    const [dbOk, cacheOk] = await Promise.all([checkDbReady(), cache.ping()]);
+    const healthy = dbOk && cacheOk;
     const body: HealthResponse = {
-      status: "ok",
+      status: healthy ? "ok" : "degraded",
       timestamp: new Date().toISOString(),
+      checks: { db: dbOk, cache: cacheOk },
     };
-    res.json(body);
+    return res.status(healthy ? 200 : 503).json(body);
   });
 
   router.get(
@@ -113,7 +130,9 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     validateParams(IdParamSchema),
     async (_req, res) => {
       const { id } = res.locals.params as { id: number };
-      const cached = cache.get<LocationAqiResponse>(cacheKeys.aqiLatest(id));
+      const cached = await cache.get<LocationAqiResponse>(
+        cacheKeys.aqiLatest(id),
+      );
       if (cached) {
         return res.json(cached);
       }
@@ -128,7 +147,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
         location,
         reading,
       };
-      cache.set(cacheKeys.aqiLatest(id), body, 600);
+      await cache.set(cacheKeys.aqiLatest(id), body, 600);
       return res.json(body);
     },
   );
@@ -159,7 +178,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     validateParams(LocationIdParamSchema),
     async (_req, res) => {
       const { locationId } = res.locals.params as { locationId: number };
-      const cached = cache.get<ForecastResponse>(
+      const cached = await cache.get<ForecastResponse>(
         cacheKeys.aqiForecast(locationId),
       );
       if (cached) {
@@ -174,7 +193,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
         ...fixtures.fixtureForecast,
         locationId,
       };
-      cache.set(cacheKeys.aqiForecast(locationId), body, 3600);
+      await cache.set(cacheKeys.aqiForecast(locationId), body, 3600);
       return res.json(body);
     },
   );
@@ -353,16 +372,11 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     validateParams(IdParamSchema),
     (_req, res) => {
       const { id } = res.locals.params as { id: number };
-      const acsConfigured = Boolean(process.env.ACS_CONNECTION_STRING);
-      return res.status(202).json({
-        schoolId: id,
-        queued: true,
-        provider: acsConfigured ? "azure-communication-services" : "dry-run",
-      });
+      return res.status(202).json(dispatchSchoolBroadcast(id));
     },
   );
 
-  router.post("/webhooks/whatsapp", authRateLimiter, (req, res) => {
+  router.post("/webhooks/whatsapp", authRateLimiter, async (req, res) => {
     const expectedSecret = process.env.ACS_WEBHOOK_SECRET;
     const providedSecret = req.headers["x-acs-webhook-secret"];
     if (!expectedSecret || providedSecret !== expectedSecret) {
@@ -374,9 +388,21 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       );
     }
 
+    const events = Array.isArray(req.body) ? req.body : [req.body];
+    for (const ev of events) {
+      if (
+        ev &&
+        typeof ev === "object" &&
+        ev.action === "opt_out" &&
+        typeof ev.from === "string"
+      ) {
+        optOutWhatsApp(ev.from);
+      }
+    }
+
     return res.status(200).json({
       received: true,
-      eventCount: Array.isArray(req.body) ? req.body.length : 1,
+      eventCount: events.length,
     });
   });
 
@@ -468,6 +494,54 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       );
     }
   });
+
+  // --- UU PDP Data Export & Delete (Sprint 5) ---
+
+  router.get(
+    "/me/export",
+    authRateLimiter,
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const userId = req.user!.id;
+      const body: UserExportResponse = {
+        exportedAt: new Date().toISOString(),
+        profile: getProfile(userId, req.user?.email),
+        favorites: getFavorites(userId),
+        checkins: getCheckinsByUser(userId),
+      };
+      return res.json(body);
+    },
+  );
+
+  router.delete(
+    "/me",
+    authRateLimiter,
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      const userId = req.user!.id;
+      deleteUserMe(userId);
+      deleteCheckinsByUser(userId);
+      pushSubscriptionsByUser.delete(userId);
+      await deleteDbUserByClerkId(userId);
+
+      if (process.env.CLERK_SECRET_KEY && userId.startsWith("user_")) {
+        try {
+          const clerk = createClerkClient({
+            secretKey: process.env.CLERK_SECRET_KEY,
+          });
+          await clerk.users.deleteUser(userId);
+        } catch {
+          // Ignore if user already removed in Clerk
+        }
+      }
+
+      const body: DeleteAccountResponse = {
+        deleted: true,
+        deletedAt: new Date().toISOString(),
+      };
+      return res.json(body);
+    },
+  );
 
   return router;
 }

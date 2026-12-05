@@ -54,6 +54,19 @@ export function getPersonalThreshold(
   };
 }
 
+export function getCheckinsByUser(authUserId: string): CheckinRecord[] {
+  return checkinsByUser.get(authUserId) ?? [];
+}
+
+export function deleteCheckinsByUser(authUserId: string): void {
+  checkinsByUser.delete(authUserId);
+  for (const key of idempotencyIndex.keys()) {
+    if (key.startsWith(`${authUserId}:`)) {
+      idempotencyIndex.delete(key);
+    }
+  }
+}
+
 export function resetCheckinStoreForTest(): void {
   checkinsByUser.clear();
   idempotencyIndex.clear();

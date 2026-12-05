@@ -440,3 +440,19 @@ export const RealtimeNegotiateResponseSchema = z.object({
 export type RealtimeNegotiateResponse = z.infer<
   typeof RealtimeNegotiateResponseSchema
 >;
+
+// --- UU PDP Data Export & Delete (Sprint 5) ---
+
+export const UserExportResponseSchema = z.object({
+  exportedAt: IsoDateTime,
+  profile: ProfileSchema,
+  favorites: z.array(FavoriteSchema),
+  checkins: z.array(CheckinRecordSchema),
+});
+export type UserExportResponse = z.infer<typeof UserExportResponseSchema>;
+
+export const DeleteAccountResponseSchema = z.object({
+  deleted: z.boolean(),
+  deletedAt: IsoDateTime,
+});
+export type DeleteAccountResponse = z.infer<typeof DeleteAccountResponseSchema>;

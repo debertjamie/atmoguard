@@ -157,6 +157,18 @@ export const endpoints = {
     auth: "optional",
     response: s.RealtimeNegotiateResponseSchema,
   },
+  exportMe: {
+    method: "GET",
+    path: "/api/v1/me/export",
+    auth: "required",
+    response: s.UserExportResponseSchema,
+  },
+  deleteMe: {
+    method: "DELETE",
+    path: "/api/v1/me",
+    auth: "required",
+    response: s.DeleteAccountResponseSchema,
+  },
 } as const satisfies Record<string, EndpointDef>;
 
 export type EndpointName = keyof typeof endpoints;
