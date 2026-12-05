@@ -419,7 +419,25 @@ const handlers: Record<EndpointName, Handler> = {
   },
 
   realtimeNegotiate: () => ({ mode: "polling-fallback", pollIntervalSeconds: 300 }),
+
+  // Tempat contoh di sekitar titik yang diminta, supaya halaman bisa dicoba dari kota mana pun.
+  listShelters: ({ query }) => {
+    const here = { lat: Number(query?.lat), lon: Number(query?.lon) };
+    return {
+      shelters: SHELTERS.map((s, i) => {
+        const place = { lat: here.lat + s.dLat, lon: here.lon + s.dLon };
+        return { id: i + 1, name: s.name, type: s.type, ...place, distanceKm: haversineKm(here, place), hours: s.hours, activeDuringHaze: s.activeDuringHaze };
+      }).sort((a, b) => a.distanceKm - b.distanceKm),
+    };
+  },
 };
+
+const SHELTERS = [
+  { name: "Puskesmas Kecamatan", type: "clinic", dLat: 0.006, dLon: -0.004, hours: "24 jam", activeDuringHaze: true },
+  { name: "Perpustakaan Daerah", type: "library", dLat: -0.011, dLon: 0.008, hours: "08.00-16.00", activeDuringHaze: true },
+  { name: "Posko Asap Kelurahan", type: "shelter", dLat: 0.019, dLon: 0.014, hours: null, activeDuringHaze: true },
+  { name: "Mal Kota", type: "mall", dLat: -0.024, dLon: -0.021, hours: "10.00-22.00", activeDuringHaze: false },
+] as const;
 
 export const mockHandlers = Object.fromEntries(
   Object.entries(handlers).map(([name, handler]) => [
