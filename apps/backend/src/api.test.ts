@@ -4,7 +4,10 @@ import type { AddressInfo } from "node:net";
 import {
   ApiErrorSchema,
   CheckinRecordSchema,
+  CitizenReportSchema,
   CurrentAqiResponseSchema,
+  FamilyListResponseSchema,
+  FamilyMemberSchema,
   FavoriteSchema,
   FavoritesResponseSchema,
   ForecastResponseSchema,
@@ -15,16 +18,21 @@ import {
   PlanResponseSchema,
   ProfileSchema,
   RecommendationResponseSchema,
+  ReportUploadUrlResponseSchema,
+  ReportsListResponseSchema,
   SchoolStatusResponseSchema,
+  SheltersResponseSchema,
 } from "@atmoguard/shared";
 import { createApp } from "./app";
 import { resetCheckinStoreForTest } from "./services/checkinService";
 import { resetMeStoreForTest } from "./services/meService";
+import { resetSprint6StoreForTest } from "./services/sprint6Service";
 import { decryptPii, encryptPii } from "./utils/crypto";
 
 async function withServer(fn: (baseUrl: string) => Promise<void>) {
   resetMeStoreForTest();
   resetCheckinStoreForTest();
+  resetSprint6StoreForTest();
   const app = createApp({
     verifyToken: async (token) => {
       if (token === "valid-token") {
@@ -310,4 +318,83 @@ test("encryptPii and decryptPii round-trip WhatsApp numbers securely", () => {
   const encrypted = encryptPii(phone);
   assert.notEqual(encrypted, phone);
   assert.equal(decryptPii(encrypted), phone);
+});
+
+test("Sprint 6 endpoints (FR13 reports, FR14 family, FR15 shelters) work as expected", async () => {
+  await withServer(async (baseUrl) => {
+    const authHeaders = {
+      Authorization: "Bearer valid-token",
+      "Content-Type": "application/json",
+    };
+
+    const uploadRes = await fetch(`${baseUrl}/api/v1/reports/upload-url`, {
+      method: "POST",
+      headers: { Authorization: "Bearer valid-token" },
+    });
+    assert.equal(uploadRes.status, 200);
+    assert.equal(
+      ReportUploadUrlResponseSchema.safeParse(await uploadRes.json()).success,
+      true,
+    );
+
+    const createReportRes = await fetch(`${baseUrl}/api/v1/reports`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        lat: -2.21,
+        lon: 113.91,
+        photoBlob: "reports/user-123/1.jpg",
+        smell: "smoke",
+        visibility: "hazy",
+      }),
+    });
+    assert.equal(createReportRes.status, 201);
+    assert.equal(
+      CitizenReportSchema.safeParse(await createReportRes.json()).success,
+      true,
+    );
+
+    const listReportsRes = await fetch(`${baseUrl}/api/v1/reports`);
+    assert.equal(listReportsRes.status, 200);
+    assert.equal(
+      ReportsListResponseSchema.safeParse(await listReportsRes.json()).success,
+      true,
+    );
+
+    const addFamRes = await fetch(`${baseUrl}/api/v1/me/family`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        memberName: "Ibu",
+        locationId: 1,
+        sensitivity: "elderly",
+        threshold: 80,
+      }),
+    });
+    assert.equal(addFamRes.status, 201);
+    const famJson = await addFamRes.json();
+    assert.equal(FamilyMemberSchema.safeParse(famJson).success, true);
+
+    const listFamRes = await fetch(`${baseUrl}/api/v1/me/family`, {
+      headers: { Authorization: "Bearer valid-token" },
+    });
+    assert.equal(listFamRes.status, 200);
+    const listFamJson = await listFamRes.json();
+    assert.equal(FamilyListResponseSchema.safeParse(listFamJson).success, true);
+    assert.equal(listFamJson.members.length, 1);
+
+    const delFamRes = await fetch(`${baseUrl}/api/v1/me/family/${famJson.id}`, {
+      method: "DELETE",
+      headers: { Authorization: "Bearer valid-token" },
+    });
+    assert.equal(delFamRes.status, 204);
+
+    const sheltersRes = await fetch(
+      `${baseUrl}/api/v1/shelters?lat=-2.21&lon=113.91`,
+    );
+    assert.equal(sheltersRes.status, 200);
+    const sheltersJson = await sheltersRes.json();
+    assert.equal(SheltersResponseSchema.safeParse(sheltersJson).success, true);
+    assert.ok(sheltersJson.shelters.length >= 2);
+  });
 });

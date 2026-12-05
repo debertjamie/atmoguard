@@ -419,6 +419,69 @@ const handlers: Record<EndpointName, Handler> = {
   },
 
   realtimeNegotiate: () => ({ mode: "polling-fallback", pollIntervalSeconds: 300 }),
+
+  requestReportUploadUrl: () => {
+    requireUser();
+    return {
+      uploadUrl: "https://atmoguard.blob.core.windows.net/reports/mock-upload.jpg?sas=mock",
+      blobPath: "reports/mock-upload.jpg",
+      expiresAt: iso(Date.now() + 15 * 60_000),
+    };
+  },
+
+  createReport: ({ body }) => {
+    requireUser();
+    const input = body as { lat: number; lon: number; photoBlob: string; smell?: "none" | "smoke" | "chemical"; visibility?: "clear" | "hazy" | "dense" };
+    return {
+      id: Date.now() % 1_000_000,
+      lat: input.lat,
+      lon: input.lon,
+      reportedAt: iso(Date.now()),
+      photoBlob: input.photoBlob,
+      smell: input.smell ?? null,
+      visibility: input.visibility ?? null,
+      aiHazeScore: null,
+      status: "needs_review" as const,
+    };
+  },
+
+  listReports: () => ({ reports: [] }),
+
+  listFamily: () => {
+    requireUser();
+    return { members: [] };
+  },
+
+  addFamilyMember: ({ body }) => {
+    requireUser();
+    const input = body as { memberName: string; locationId: number; sensitivity?: "elderly"; threshold?: number };
+    return {
+      id: Date.now() % 1_000_000,
+      memberName: input.memberName,
+      locationId: input.locationId,
+      sensitivity: input.sensitivity ?? "elderly",
+      threshold: input.threshold ?? 100,
+    };
+  },
+
+  removeFamilyMember: () => {
+    requireUser();
+  },
+
+  listShelters: () => ({
+    shelters: [
+      {
+        id: 1,
+        name: "Perpustakaan Daerah Palangkaraya",
+        type: "library" as const,
+        lat: -2.2089,
+        lon: 113.9165,
+        distanceKm: 0.8,
+        hours: "08:00-16:00 WIB",
+        activeDuringHaze: true,
+      },
+    ],
+  }),
 };
 
 export const mockHandlers = Object.fromEntries(

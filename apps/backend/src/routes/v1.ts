@@ -1,13 +1,18 @@
 import { verifyWebhook } from "@clerk/backend/webhooks";
 import { Router } from "express";
 import {
+  type AddFamilyMemberBody,
+  AddFamilyMemberBodySchema,
   AddFavoriteBodySchema,
   AqiHistoryQuerySchema,
   type AqiHistoryResponse,
   type CreateCheckin,
   CreateCheckinSchema,
+  type CreateCitizenReportBody,
+  CreateCitizenReportBodySchema,
   CurrentAqiQuerySchema,
   type CurrentAqiResponse,
+  type FamilyListResponse,
   type FavoritesResponse,
   fixtures,
   type ForecastResponse,
@@ -26,7 +31,10 @@ import {
   type RealtimeNegotiateResponse,
   RecommendationQuerySchema,
   type RecommendationResponse,
+  ReportsBboxQuerySchema,
+  type ReportsListResponse,
   type SchoolStatusResponse,
+  type SheltersResponse,
   type UpdateProfileBody,
   UpdateProfileBodySchema,
   type WeeklyReportResponse,
@@ -65,6 +73,15 @@ import {
   removeFavorite,
   updateProfile,
 } from "../services/meService";
+import {
+  addFamilyMember,
+  createCitizenReport,
+  createReportUploadUrl,
+  listFamilyMembers,
+  listNearbyShelters,
+  listVerifiedReports,
+  removeFamilyMember,
+} from "../services/sprint6Service";
 
 const pushSubscriptionsByUser = new Map<string, PushSubscriptionBody[]>();
 
@@ -468,6 +485,94 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       );
     }
   });
+
+  // --- Sprint 6 Optional: Citizen Reports (FR13), Family Mode (FR14), Shelters (FR15) ---
+
+  router.post(
+    "/reports/upload-url",
+    authRateLimiter,
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      return res.json(createReportUploadUrl(req.user!.id));
+    },
+  );
+
+  router.post(
+    "/reports",
+    authRateLimiter,
+    requireAuth,
+    validateBody(CreateCitizenReportBodySchema),
+    (_req: AuthenticatedRequest, res) => {
+      const input = res.locals.body as CreateCitizenReportBody;
+      return res.status(201).json(createCitizenReport(input));
+    },
+  );
+
+  router.get(
+    "/reports",
+    edgeCache(120, 300),
+    validateQuery(ReportsBboxQuerySchema),
+    (_req, res) => {
+      const body: ReportsListResponse = { reports: listVerifiedReports() };
+      return res.json(body);
+    },
+  );
+
+  router.get(
+    "/me/family",
+    authRateLimiter,
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const body: FamilyListResponse = {
+        members: listFamilyMembers(req.user!.id),
+      };
+      return res.json(body);
+    },
+  );
+
+  router.post(
+    "/me/family",
+    authRateLimiter,
+    requireAuth,
+    validateBody(AddFamilyMemberBodySchema),
+    (req: AuthenticatedRequest, res) => {
+      const input = res.locals.body as AddFamilyMemberBody;
+      return res.status(201).json(addFamilyMember(req.user!.id, input));
+    },
+  );
+
+  router.delete(
+    "/me/family/:id",
+    authRateLimiter,
+    requireAuth,
+    validateParams(IdParamSchema),
+    (req: AuthenticatedRequest, res) => {
+      const { id } = res.locals.params as { id: number };
+      const removed = removeFamilyMember(req.user!.id, id);
+      if (!removed) {
+        return sendError(
+          res,
+          404,
+          "NOT_FOUND",
+          "Anggota keluarga tidak ditemukan",
+        );
+      }
+      return res.status(204).send();
+    },
+  );
+
+  router.get(
+    "/shelters",
+    edgeCache(300, 600),
+    validateQuery(CurrentAqiQuerySchema),
+    (_req, res) => {
+      const { lat, lon } = res.locals.query as { lat: number; lon: number };
+      const body: SheltersResponse = {
+        shelters: listNearbyShelters(lat, lon),
+      };
+      return res.json(body);
+    },
+  );
 
   return router;
 }
