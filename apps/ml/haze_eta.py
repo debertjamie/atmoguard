@@ -132,7 +132,7 @@ def estimate_haze_eta(
         "eta_hours": eta_hours,
         "estimated_arrival_utc": arrival_time.isoformat(),
         "confidence": confidence,
-        "message": f"Asap diproyeksikan tiba dalam {eta_hours} jam.",
+        "message": "Asap berpotensi tiba di wilayah Anda hari ini.",
     }
 
 

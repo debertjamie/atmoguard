@@ -143,6 +143,19 @@ def test_haze_eta_approaching():
     assert "%" not in res["message"]
 
 
+def test_haze_eta_not_approaching():
+    res = estimate_haze_eta(
+        target_lat=-6.2088,
+        target_lon=106.8456,
+        source_lat=-5.2088,
+        source_lon=106.8456,
+        wind_speed_kmh=20.0,
+        wind_direction_deg=180.0,
+    )
+    assert res["status"] == "NOT_APPROACHING"
+    assert res["eta_hours"] is None
+
+
 def test_haze_eta_backtest():
     events = [
         {

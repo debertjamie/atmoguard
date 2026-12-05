@@ -136,6 +136,10 @@ def predict_and_trigger(
         triggered = True
         alert_type = "WARNING_THRESHOLD"
         message = f"Kualitas udara diproyeksikan memburuk menembus AQI {projected_aqi}!"
+    elif current_aqi >= threshold_aqi and projected_aqi > current_aqi:
+        triggered = True
+        alert_type = "WARNING_WORSENING"
+        message = "Udara sudah tidak sehat dan diperkirakan memburuk"
     elif delta >= 15:
         triggered = True
         alert_type = "ALERT_RAPID_SPIKE"
