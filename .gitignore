@@ -6,3 +6,5 @@ dist/
 **/supabase/.temp/
 .branches/
 snapshot/
+__pycache__/
+*.pyc
