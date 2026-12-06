@@ -440,3 +440,22 @@ export const RealtimeNegotiateResponseSchema = z.object({
 export type RealtimeNegotiateResponse = z.infer<
   typeof RealtimeNegotiateResponseSchema
 >;
+
+// --- FR15: tempat udara bersih (bentuk sama dengan PR #53) ---
+
+export const CleanAirPlaceSchema = z.object({
+  id: z.number().int().positive(),
+  name: z.string(),
+  type: z.enum(["library", "clinic", "shelter", "mall", "public_building"]),
+  lat: z.number(),
+  lon: z.number(),
+  distanceKm: z.number().nonnegative(),
+  hours: z.string().nullable(),
+  activeDuringHaze: z.boolean(),
+});
+export type CleanAirPlace = z.infer<typeof CleanAirPlaceSchema>;
+
+export const SheltersResponseSchema = z.object({
+  shelters: z.array(CleanAirPlaceSchema),
+});
+export type SheltersResponse = z.infer<typeof SheltersResponseSchema>;
