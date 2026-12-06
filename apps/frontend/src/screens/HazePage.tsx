@@ -7,7 +7,8 @@ import { CLOUD } from "@/components/MegaMendung";
 import { Skeleton, StateMessage } from "@/components/ui";
 import { useActiveLocation } from "@/lib/activeLocation";
 import { errorMessage } from "@/lib/api";
-import { formatHour, formatWeekday } from "@/lib/format";
+import { formatHour, formatRelative, formatWeekday } from "@/lib/format";
+import { describeReport } from "@/lib/hazeReports";
 import { useApi } from "@/lib/useApi";
 
 const HOUR = 3_600_000;
@@ -100,7 +101,44 @@ export function HazePage() {
           </ol>
         </>
       )}
+
+      {location && !failed && <CitizenReports location={location} />}
     </div>
+  );
+}
+
+/** Laporan warga yang sudah dicek admin. Tanpa titik persis, hanya jaraknya. */
+function CitizenReports({ location }: { location: Location }) {
+  const reports = useApi("nearbyReports", { query: { lat: location.lat, lon: location.lon } });
+
+  return (
+    <section className="mt-10">
+      <h2 className="text-xl font-bold">Laporan warga 24 jam terakhir</h2>
+      {reports.status === "error" ? (
+        <p className="mt-2 text-slate">Laporan warga belum bisa dimuat. {errorMessage(reports.error)}</p>
+      ) : !reports.data ? (
+        <Skeleton className="mt-3 h-24" />
+      ) : reports.data.reports.length === 0 ? (
+        <p className="mt-2 text-lg">Belum ada laporan asap dari warga di sekitar {location.name}.</p>
+      ) : (
+        <ul className="mt-3 divide-y divide-foreground/15 border-y border-foreground/15">
+          {reports.data.reports.map((r) => (
+            <li key={r.id} className="py-4">
+              <p className="text-lg font-bold">{describeReport(r)}</p>
+              <p className="text-slate">
+                Sekitar {Math.max(1, Math.round(r.distanceKm))} km dari pusat kota, {formatRelative(r.reportedAt)}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Link
+        href="/lapor-asap"
+        className="mt-4 flex min-h-12 items-center justify-center rounded-2xl border border-foreground/20 bg-white px-5 font-semibold hover:bg-foreground/5"
+      >
+        Lapor asap di sekitarmu
+      </Link>
+    </section>
   );
 }
 

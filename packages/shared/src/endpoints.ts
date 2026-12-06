@@ -164,6 +164,64 @@ export const endpoints = {
     query: s.CurrentAqiQuerySchema,
     response: s.SheltersResponseSchema,
   },
+  createReport: {
+    method: "POST",
+    path: "/api/v1/reports",
+    auth: "required",
+    body: s.CreateReportBodySchema,
+    response: s.CitizenReportSchema,
+  },
+  /** Laporan terverifikasi 24 jam terakhir dalam radius 50 km. */
+  nearbyReports: {
+    method: "GET",
+    path: "/api/v1/reports",
+    auth: "none",
+    query: s.CurrentAqiQuerySchema,
+    response: s.NearbyReportsResponseSchema,
+  },
+  adminListReports: {
+    method: "GET",
+    path: "/api/v1/admin/reports",
+    auth: "required",
+    query: s.AdminReportsQuerySchema,
+    response: s.AdminReportsResponseSchema,
+  },
+  adminReviewReport: {
+    method: "PATCH",
+    path: "/api/v1/admin/reports/:id",
+    auth: "required",
+    params: IdParam("id"),
+    body: s.ReviewReportBodySchema,
+    response: s.CitizenReportSchema,
+  },
+  adminListShelters: {
+    method: "GET",
+    path: "/api/v1/admin/shelters",
+    auth: "required",
+    response: s.AdminSheltersResponseSchema,
+  },
+  adminCreateShelter: {
+    method: "POST",
+    path: "/api/v1/admin/shelters",
+    auth: "required",
+    body: s.ShelterBodySchema,
+    response: s.ShelterSchema,
+  },
+  adminUpdateShelter: {
+    method: "PATCH",
+    path: "/api/v1/admin/shelters/:id",
+    auth: "required",
+    params: IdParam("id"),
+    body: s.ShelterBodySchema.partial(),
+    response: s.ShelterSchema,
+  },
+  adminDeleteShelter: {
+    method: "DELETE",
+    path: "/api/v1/admin/shelters/:id",
+    auth: "required",
+    params: IdParam("id"),
+    response: null, // 204 No Content
+  },
 } as const satisfies Record<string, EndpointDef>;
 
 export type EndpointName = keyof typeof endpoints;

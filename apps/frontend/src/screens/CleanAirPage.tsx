@@ -8,7 +8,7 @@ import { useActiveLocation } from "@/lib/activeLocation";
 import { errorMessage } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 
-const TYPE_LABEL: Record<CleanAirPlace["type"], string> = {
+export const TYPE_LABEL: Record<CleanAirPlace["type"], string> = {
   library: "Perpustakaan",
   clinic: "Puskesmas atau klinik",
   shelter: "Posko",
