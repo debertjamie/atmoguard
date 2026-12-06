@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import {
   ApiErrorSchema,
+  AqiReadingSchema,
   CheckinRecordSchema,
   CurrentAqiResponseSchema,
   FavoriteSchema,
   FavoritesResponseSchema,
+  fixtures,
   ForecastResponseSchema,
   HazeResponseSchema,
   HealthResponseSchema,
@@ -18,6 +20,10 @@ import {
   SchoolStatusResponseSchema,
 } from "@atmoguard/shared";
 import { createApp } from "./app";
+import {
+  ingestLocation,
+  resetIngestionStoreForTest,
+} from "./ingestion/openMeteo";
 import { resetCheckinStoreForTest } from "./services/checkinService";
 import { resetMeStoreForTest } from "./services/meService";
 import { decryptPii, encryptPii } from "./utils/crypto";
@@ -25,6 +31,7 @@ import { decryptPii, encryptPii } from "./utils/crypto";
 async function withServer(fn: (baseUrl: string) => Promise<void>) {
   resetMeStoreForTest();
   resetCheckinStoreForTest();
+  resetIngestionStoreForTest();
   const app = createApp({
     verifyToken: async (token) => {
       if (token === "valid-token") {
@@ -32,6 +39,9 @@ async function withServer(fn: (baseUrl: string) => Promise<void>) {
       }
       if (token === "school-admin-token") {
         return { id: "admin-1", email: "kepsek@example.com", role: "school_admin" };
+      }
+      if (token === "admin-token") {
+        return { id: "sys-admin", email: "admin@example.com", role: "admin" };
       }
       return null;
     },
@@ -310,4 +320,61 @@ test("encryptPii and decryptPii round-trip WhatsApp numbers securely", () => {
   const encrypted = encryptPii(phone);
   assert.notEqual(encrypted, phone);
   assert.equal(decryptPii(encrypted), phone);
+});
+
+test("Open-Meteo ingestion populates live reading/forecast and admin endpoints enforce RBAC", async () => {
+  await withServer(async (baseUrl) => {
+    const mockFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          current: {
+            time: "2026-12-06T12:00",
+            us_aqi: 88,
+            pm2_5: 29.4,
+            pm10: 55.0,
+            ozone: 41.0,
+            nitrogen_dioxide: 22.0,
+            sulphur_dioxide: 5.0,
+            carbon_monoxide: 450.0,
+          },
+          hourly: {
+            time: ["2026-12-06T12:00", "2026-12-06T13:00"],
+            us_aqi: [88, 94],
+            pm2_5: [29.4, 32.0],
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+
+    const { reading, forecast } = await ingestLocation(
+      fixtures.fixtureLocations[0]!,
+      mockFetch,
+    );
+    assert.equal(AqiReadingSchema.safeParse(reading).success, true);
+    assert.equal(ForecastResponseSchema.safeParse(forecast).success, true);
+    assert.equal(reading.aqi, 88);
+
+    const locRes = await fetch(`${baseUrl}/api/v1/aqi/locations/1`);
+    assert.equal(locRes.status, 200);
+    const locJson = await locRes.json();
+    assert.equal(locJson.reading.aqi, 88);
+
+    const forecastRes = await fetch(`${baseUrl}/api/v1/forecast/1`);
+    assert.equal(forecastRes.status, 200);
+    const forecastJson = await forecastRes.json();
+    assert.equal(forecastJson.hourly[1].aqi, 94);
+
+    const forbiddenAdmin = await fetch(`${baseUrl}/api/v1/admin/sources`, {
+      headers: { Authorization: "Bearer valid-token" },
+    });
+    assert.equal(forbiddenAdmin.status, 403);
+
+    const okAdmin = await fetch(`${baseUrl}/api/v1/admin/sources`, {
+      headers: { Authorization: "Bearer admin-token" },
+    });
+    assert.equal(okAdmin.status, 200);
+    const adminJson = await okAdmin.json();
+    assert.equal(adminJson.source, "open-meteo");
+    assert.equal(adminJson.cachedLocations, 1);
+  });
 });

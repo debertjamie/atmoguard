@@ -40,6 +40,11 @@ import {
 } from "../db/aqiRepo";
 import { ensureUserByClerkId } from "../db/userRepo";
 import {
+  getIngestedForecast,
+  getIngestionStatus,
+  ingestLocations,
+} from "../ingestion/openMeteo";
+import {
   type AuthenticatedRequest,
   createAuthMiddleware,
   requireRole,
@@ -170,7 +175,8 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       if (!location) {
         return sendError(res, 404, "NOT_FOUND", "Lokasi tidak ditemukan");
       }
-      const body: ForecastResponse = {
+      const ingestedForecast = getIngestedForecast(locationId);
+      const body: ForecastResponse = ingestedForecast ?? {
         ...fixtures.fixtureForecast,
         locationId,
       };
@@ -468,6 +474,29 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       );
     }
   });
+
+  // --- Admin Endpoints ---
+
+  router.get(
+    "/admin/sources",
+    authRateLimiter,
+    requireAuth,
+    requireRole("admin"),
+    (_req, res) => {
+      return res.json(getIngestionStatus());
+    },
+  );
+
+  router.post(
+    "/admin/ingest",
+    authRateLimiter,
+    requireAuth,
+    requireRole("admin"),
+    async (_req, res) => {
+      const summary = await ingestLocations();
+      return res.status(200).json(summary);
+    },
+  );
 
   return router;
 }

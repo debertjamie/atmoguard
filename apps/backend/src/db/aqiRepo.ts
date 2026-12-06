@@ -7,6 +7,10 @@ import {
   type Location,
 } from "@atmoguard/shared";
 import { getSupabaseClient, isSupabaseConfigured } from "../config/supabase";
+import {
+  getIngestedHistory,
+  getIngestedReading,
+} from "../ingestion/openMeteo";
 
 const FALLBACK_LOCATIONS: Location[] = fixtures.fixtureLocations;
 
@@ -139,6 +143,11 @@ export async function findNearestLocationRepo(
 export async function getLatestReadingRepo(
   locationId: number,
 ): Promise<AqiReading> {
+  const ingested = getIngestedReading(locationId);
+  if (ingested) {
+    return ingested;
+  }
+
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
@@ -187,6 +196,11 @@ export async function getAqiHistoryRepo(
   locationId: number,
   hours: number,
 ): Promise<Array<{ at: string; aqi: number; pm25: number | null }>> {
+  const ingested = getIngestedHistory(locationId, hours);
+  if (ingested) {
+    return ingested;
+  }
+
   if (isSupabaseConfigured()) {
     const sinceIso = new Date(Date.now() - hours * 3600 * 1000).toISOString();
     const supabase = getSupabaseClient();
