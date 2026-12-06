@@ -2,6 +2,7 @@
 
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
 import { aqiInfo } from "@/lib/aqi";
+import { CheckIcon } from "./icons";
 
 type ButtonVariant = "primary" | "secondary" | "ghost";
 
@@ -14,8 +15,8 @@ const variants: Record<ButtonVariant, string> = {
   primary:
     "bg-primary text-white shadow-sm hover:brightness-105 active:brightness-95",
   secondary:
-    "bg-secondary text-foreground hover:bg-white/[0.12] border border-white/10",
-  ghost: "bg-transparent text-slate hover:bg-white/[0.08]",
+    "bg-white text-foreground hover:bg-foreground/5 active:bg-foreground/10 border border-foreground/20",
+  ghost: "bg-transparent text-slate hover:bg-foreground/[0.08]",
 };
 
 export function Button({
@@ -27,7 +28,7 @@ export function Button({
 }: ButtonProps) {
   return (
     <button
-      className={`font-outfit font-semibold rounded-2xl px-5 py-3.5 text-base leading-none transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
+      className={`font-semibold rounded-2xl px-5 py-3.5 text-base leading-none transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
         variants[variant]
       } ${fullWidth ? "w-full" : ""} ${className}`}
       {...rest}
@@ -45,9 +46,9 @@ interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
 export function Field({ label, hint, className = "", ...rest }: FieldProps) {
   return (
     <label className="block">
-      <span className="font-outfit text-sm font-medium text-foreground">{label}</span>
+      <span className="text-sm font-medium text-foreground">{label}</span>
       <input
-        className={`mt-1.5 w-full rounded-2xl border border-white/10 bg-white/6 px-4 py-3.5 text-base text-foreground outline-none transition-colors placeholder:text-white/30 focus:border-primary ${className}`}
+        className={`mt-1.5 w-full rounded-2xl border border-foreground/30 bg-white px-4 py-3.5 text-base text-foreground outline-none transition-colors placeholder:text-slate focus:border-primary ${className}`}
         {...rest}
       />
       {hint && <span className="mt-1 block text-xs text-slate">{hint}</span>}
@@ -64,7 +65,7 @@ export function Card({
 }) {
   return (
     <div
-      className={`rounded-2xl border border-white/10 bg-white/6 p-5 shadow-sm backdrop-blur-md ${className}`}
+      className={`rounded-2xl border border-foreground/10 bg-white p-5 ${className}`}
     >
       {children}
     </div>
@@ -114,6 +115,37 @@ export function AqiBadge({
   );
 }
 
+/** Baris pilihan dengan tanda centang. */
+export function CheckOption({
+  label,
+  selected,
+  onClick,
+}: {
+  label: string;
+  selected: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={selected}
+      className={`flex w-full items-center justify-between rounded-2xl border p-4 text-left transition-all ${
+        selected ? "border-primary bg-primary/10" : "border-foreground/20 bg-white hover:border-foreground/40"
+      }`}
+    >
+      <span className="text-base font-semibold text-foreground">{label}</span>
+      <span
+        className={`flex h-6 w-6 items-center justify-center rounded-full border-2 transition-all ${
+          selected ? "border-primary bg-primary text-white" : "border-foreground/20 text-transparent"
+        }`}
+      >
+        <CheckIcon className="h-3.5 w-3.5" strokeWidth={3} />
+      </span>
+    </button>
+  );
+}
+
 export function Switch({
   checked,
   onChange,
@@ -130,8 +162,8 @@ export function Switch({
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
-        checked ? "bg-primary" : "bg-white/15"
+      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground ${
+        checked ? "bg-primary" : "bg-foreground/30"
       }`}
     >
       <span
@@ -148,7 +180,7 @@ export function Skeleton({ className = "" }: { className?: string }) {
   return (
     <div
       aria-hidden="true"
-      className={`animate-pulse rounded-2xl bg-white/8 ${className}`}
+      className={`animate-pulse rounded-2xl bg-foreground/8 ${className}`}
     />
   );
 }
@@ -171,10 +203,10 @@ export function StateMessage({
       className={`flex flex-col items-center rounded-2xl border p-6 text-center ${
         tone === "error"
           ? "border-red-500/30 bg-red-500/10"
-          : "border-white/10 bg-white/4"
+          : "border-foreground/10 bg-white"
       }`}
     >
-      <p className="font-outfit text-base font-semibold text-foreground">{title}</p>
+      <p className="text-base font-semibold text-foreground">{title}</p>
       {description && (
         <p className="mt-1 max-w-xs text-sm leading-relaxed text-slate">{description}</p>
       )}

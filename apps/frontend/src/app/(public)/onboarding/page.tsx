@@ -22,7 +22,7 @@ export default function OnboardingPage() {
     <OnboardingScreen
       saving={saving}
       error={error}
-      onBack={() => router.push("/masuk")}
+      onBack={() => router.push("/")}
       onComplete={async (result) => {
         setSaving(true);
         setError(null);

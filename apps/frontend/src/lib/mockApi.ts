@@ -7,15 +7,18 @@ import {
   categoryForAqi,
   categoryForIspu,
   fixtures,
+  ProfileSchema,
   type AqiReading,
   type EndpointName,
   type Favorite,
   type Location,
+  type PlanResponse,
   type Profile,
   type RecommendationResponse,
   type UpdateProfileBody,
 } from "@atmoguard/shared";
 import { ApiRequestError } from "./apiError";
+import { wibDate } from "./format";
 
 type Args = {
   params?: Record<string, unknown>;
@@ -44,12 +47,13 @@ function findLocation(id: number): Location {
   return loc;
 }
 
-/** Variasi harian yang deterministik: puncak siang, terendah dini hari. */
+/** Variasi per jam dan per hari yang deterministik: puncak siang, terendah dini hari. */
 function aqiAt(locationId: number, time: number): number {
   const base = BASE_AQI[locationId] ?? 80;
   const hour = new Date(time).getUTCHours() + 7; // WIB
   const wave = Math.sin(((hour - 8) / 24) * 2 * Math.PI);
-  return Math.max(5, Math.round(base * (1 + 0.25 * wave)));
+  const day = [1, 0.8, 0.7, 1.1, 1.3, 1.2, 0.9][Math.floor((time + 7 * HOUR) / (24 * HOUR)) % 7]!;
+  return Math.max(5, Math.round(base * day * (1 + 0.25 * wave)));
 }
 
 function startOfHour(time = Date.now()) {
@@ -94,9 +98,32 @@ function haversineKm(a: { lat: number; lon: number }, b: { lat: number; lon: num
   return Math.round(2 * 6371 * Math.asin(Math.sqrt(h)) * 10) / 10;
 }
 
-/** Tanggal YYYY-MM-DD di WIB. */
-function wibDate(time: number) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(time);
+/** Jam aktivitas (WIB); statusnya dihitung dari AQI tiruan pada jam tersebut. */
+const ACTIVITIES = [
+  { activity: "lari_pagi", start: "05:00", end: "07:30" },
+  { activity: "antar_sekolah", start: "06:30", end: "07:30" },
+  { activity: "buka_jendela", start: "14:00", end: "16:00" },
+];
+
+function plan(locationId: number): PlanResponse {
+  findLocation(locationId);
+  const date = wibDate(Date.now());
+  return {
+    locationId,
+    date,
+    windows: ACTIVITIES.map(({ activity, start, end }) => {
+      const startAt = Date.parse(`${date}T${start}:00+07:00`);
+      const endAt = Date.parse(`${date}T${end}:00+07:00`);
+      const aqi = Math.max(aqiAt(locationId, startAt), aqiAt(locationId, endAt));
+      const [status, advice] =
+        aqi <= 100
+          ? (["safe", "Kualitas udara aman di jam ini."] as const)
+          : aqi <= 150
+            ? (["caution", "Kelompok sensitif sebaiknya mengurangi durasinya."] as const)
+            : (["avoid", "Udara tidak sehat di jam ini."] as const);
+      return { activity, startAt: iso(startAt), endAt: iso(endAt), status, advice };
+    }),
+  };
 }
 
 const TIPS = {
@@ -111,7 +138,7 @@ function recommendation(locationId: number): RecommendationResponse {
   const { aqi, category } = reading(locationId);
   const byCategory = {
     good: { activity: "Udara baik. Aman untuk olahraga dan aktivitas di luar ruangan.", mask: null, tips: [TIPS.sunrise, TIPS.droplet] },
-    moderate: { activity: "Aktivitas ringan di luar masih aman; kurangi olahraga berat jika kamu sensitif.", mask: null, tips: [TIPS.sunrise, TIPS.droplet, TIPS.leaf] },
+    moderate: { activity: "Aktivitas ringan di luar masih aman. Kurangi olahraga berat jika kamu sensitif.", mask: null, tips: [TIPS.sunrise, TIPS.droplet, TIPS.leaf] },
     sensitive: { activity: "Kelompok sensitif sebaiknya membatasi aktivitas berat di luar ruangan.", mask: "Pakai masker N95 jika kamu punya asma atau gangguan pernapasan.", tips: [TIPS.mask, TIPS.wind, TIPS.droplet] },
     unhealthy: { activity: "Kurangi aktivitas di luar ruangan, terutama olahraga.", mask: "Pakai masker N95 saat keluar rumah.", tips: [TIPS.mask, TIPS.wind, TIPS.droplet] },
     hazardous: { activity: "Tetap di dalam ruangan dan tutup jendela.", mask: "Pakai masker N95 bila terpaksa keluar.", tips: [TIPS.wind, TIPS.mask] },
@@ -126,12 +153,16 @@ const STORE_KEY = "atmoguard.mock.user";
 interface MockUser {
   profile: Profile;
   favoriteIds: number[];
+  checkins?: number;
 }
 
 function readUser(): MockUser | null {
   try {
     const raw = localStorage.getItem(STORE_KEY);
-    return raw ? (JSON.parse(raw) as MockUser) : null;
+    if (!raw) return null;
+    const user = JSON.parse(raw) as MockUser;
+    ProfileSchema.parse(user.profile); // Data lama yang tidak valid dianggap belum masuk.
+    return user;
   } catch {
     return null;
   }
@@ -192,6 +223,29 @@ function favorite(locationId: number): Favorite {
 }
 
 const id = (args: Args, key: string) => Number(args.params?.[key]);
+
+/** Satu sekolah untuk setiap status: /sekolah/1 sampai /sekolah/4. */
+const SCHOOLS = [
+  fixtures.fixtureSchoolStatus,
+  {
+    schoolName: "SDN 2 Bogor",
+    status: "boleh",
+    reason: "Udara diperkirakan baik sampai jam pulang. Olahraga di lapangan bisa seperti biasa.",
+    aqi: 42,
+  },
+  {
+    schoolName: "SMPN 3 Pekanbaru",
+    status: "pindah_ke_dalam",
+    reason: "Udara diperkirakan tidak sehat selama jam sekolah. Olahraga dan upacara dilakukan di dalam ruangan.",
+    aqi: 165,
+  },
+  {
+    schoolName: "SDN 4 Palangkaraya",
+    status: "pindah_ke_dalam",
+    reason: "Asap pekat diperkirakan bertahan sepanjang hari.",
+    aqi: 245,
+  },
+];
 
 type Handler = (args: Args) => unknown;
 
@@ -299,12 +353,32 @@ const handlers: Record<EndpointName, Handler> = {
     return undefined;
   },
 
-  haze: ({ query }) => ({ ...fixtures.fixtureHaze, lat: Number(query?.lat), lon: Number(query?.lon) }),
+  // Hanya kota dengan udara terburuk yang punya titik api, supaya keadaan kosong juga bisa dilihat.
+  haze: ({ query }) => {
+    const here = { lat: Number(query?.lat), lon: Number(query?.lon) };
+    const smoky = MOCK_LOCATIONS.some((l) => BASE_AQI[l.id]! > 130 && haversineKm(here, l) < 25);
+    const hotspots = [
+      { lat: here.lat - 0.44, lon: here.lon + 0.34 },
+      { lat: here.lat + 0.3, lon: here.lon + 0.95 },
+    ];
+    return {
+      ...here,
+      events: (smoky ? hotspots : []).map((hotspot, i) => ({
+        ...fixtures.fixtureHaze.events[0]!,
+        id: i + 1,
+        hotspot,
+        distanceKm: haversineKm(here, hotspot),
+        etaAt: iso(startOfHour() + (9 + i * 6) * HOUR),
+        confidence: i === 0 ? "medium" : "low",
+      })),
+    };
+  },
 
-  plan: (args) => ({ ...fixtures.fixturePlan, locationId: id(args, "locationId") }),
+  plan: (args) => plan(id(args, "locationId")),
 
   createCheckin: ({ body }) => {
-    requireUser();
+    const user = requireUser();
+    writeUser({ ...user, checkins: (user.checkins ?? 0) + 1 });
     const input = body as { locationId: number; symptoms: string[]; inhalerUsed?: boolean };
     return {
       id: Date.now() % 1_000_000,
@@ -317,11 +391,15 @@ const handlers: Record<EndpointName, Handler> = {
   },
 
   personalThreshold: () => {
-    requireUser();
-    return fixtures.fixturePersonalThreshold;
+    return { ...fixtures.fixturePersonalThreshold, nSamples: requireUser().checkins ?? 0 };
   },
 
-  schoolStatus: (args) => ({ ...fixtures.fixtureSchoolStatus, schoolId: id(args, "id") }),
+  schoolStatus: (args) => {
+    const school = SCHOOLS[id(args, "id") - 1];
+    if (!school) throw new ApiRequestError(404, "NOT_FOUND", "Sekolah tidak ditemukan");
+    const slot = (new Date().getUTCHours() + 7) % 24 < 11 ? "pagi" : "siang"; // WIB
+    return { ...school, schoolId: id(args, "id"), forDate: wibDate(Date.now()), slot };
+  },
 
   pushSubscriptions: ({ body }) => {
     requireUser();

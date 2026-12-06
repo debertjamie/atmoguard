@@ -25,6 +25,43 @@ param frontendImage string
 @description('Internal only ingress for production; public for staging budget profile')
 param internalIngress bool = false
 
+@description('Registry that both apps pull images from')
+param acrName string
+
+@description('Custom domains of the web app. Must be listed here, or a redeploy removes them')
+param webCustomDomains array = []
+
+@description('Backend secrets, keyed by lowercase-dashed name. clerk-secret-key becomes CLERK_SECRET_KEY')
+@secure()
+param apiSecrets object = {}
+
+var filledSecrets = filter(items(apiSecrets), s => !empty(s.value))
+var webOrigins = concat(
+  ['https://ca-atmoguard-web-${env}.${acaEnv.properties.defaultDomain}'],
+  map(webCustomDomains, d => 'https://${d.name}')
+)
+var acrPullRoleId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
+
+resource acr 'Microsoft.ContainerRegistry/registries@2023-07-01' existing = {
+  name: acrName
+}
+
+// Identitas terpisah, karena izin mengambil image harus ada sebelum aplikasi dibuat.
+resource pullIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: 'id-atmoguard-pull-${env}'
+  location: location
+}
+
+resource acrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(acr.id, pullIdentity.id, acrPullRoleId)
+  scope: acr
+  properties: {
+    roleDefinitionId: acrPullRoleId
+    principalId: pullIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
 resource acaEnv 'Microsoft.App/managedEnvironments@2024-03-01' = {
   name: 'cae-atmoguard-${env}'
   location: location
@@ -40,6 +77,10 @@ resource acaEnv 'Microsoft.App/managedEnvironments@2024-03-01' = {
       infrastructureSubnetId: snetAcaId
       internal: internalIngress
     }
+    // Wajib karena subnet didelegasikan ke Microsoft.App/environments.
+    workloadProfiles: [
+      { name: 'Consumption', workloadProfileType: 'Consumption' }
+    ]
   }
 }
 
@@ -47,11 +88,17 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: 'ca-atmoguard-api-${env}'
   location: location
   identity: {
-    type: 'SystemAssigned'
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${pullIdentity.id}': {}
+    }
   }
+  dependsOn: [acrPull]
   properties: {
     managedEnvironmentId: acaEnv.id
     configuration: {
+      activeRevisionsMode: 'Multiple'
+      secrets: map(filledSecrets, s => { name: s.key, value: s.value })
       ingress: {
         external: true
         targetPort: 5000
@@ -60,7 +107,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
       registries: [
         {
           server: acrLoginServer
-          identity: 'system'
+          identity: pullIdentity.id
         }
       ]
     }
@@ -73,10 +120,14 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             cpu: json('0.25')
             memory: '0.5Gi'
           }
-          env: [
-            { name: 'PORT', value: '5000' }
-            { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: appInsightsConnectionString }
-          ]
+          env: concat(
+            [
+              { name: 'PORT', value: '5000' }
+              { name: 'CORS_ORIGIN', value: join(webOrigins, ',') }
+              { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: appInsightsConnectionString }
+            ],
+            map(filledSecrets, s => { name: toUpper(replace(s.key, '-', '_')), secretRef: s.key })
+          )
         }
       ]
       scale: {
@@ -91,20 +142,26 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: 'ca-atmoguard-web-${env}'
   location: location
   identity: {
-    type: 'SystemAssigned'
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${pullIdentity.id}': {}
+    }
   }
+  dependsOn: [acrPull]
   properties: {
     managedEnvironmentId: acaEnv.id
     configuration: {
+      activeRevisionsMode: 'Multiple'
       ingress: {
         external: true
         targetPort: 3000
         transport: 'http'
+        customDomains: webCustomDomains
       }
       registries: [
         {
           server: acrLoginServer
-          identity: 'system'
+          identity: pullIdentity.id
         }
       ]
     }
