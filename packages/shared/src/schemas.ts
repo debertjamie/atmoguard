@@ -408,8 +408,22 @@ export const PushSubscriptionBodySchema = z.object({
     p256dh: z.string().min(1),
     auth: z.string().min(1),
   }),
+  /** Kota yang dipantau dan batas peringatan, dikirim ulang saat berubah. */
+  locationId: z.number().int().positive(),
+  threshold: AlertThresholdSchema,
 });
 export type PushSubscriptionBody = z.infer<typeof PushSubscriptionBodySchema>;
+
+export const DeletePushSubscriptionBodySchema = z.object({
+  endpoint: z.url(),
+});
+export type DeletePushSubscriptionBody = z.infer<typeof DeletePushSubscriptionBodySchema>;
+
+/** `null` bila server belum punya kunci VAPID, jadi Web Push belum bisa dipakai. */
+export const PushPublicKeyResponseSchema = z.object({
+  publicKey: z.string().nullable(),
+});
+export type PushPublicKeyResponse = z.infer<typeof PushPublicKeyResponseSchema>;
 
 export const PushSubscriptionResponseSchema = z.object({
   saved: z.boolean(),

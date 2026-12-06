@@ -406,6 +406,15 @@ const handlers: Record<EndpointName, Handler> = {
     return { saved: true, endpoint: (body as { endpoint: string }).endpoint };
   },
 
+  deletePushSubscription: () => {
+    requireUser();
+  },
+
+  // Kunci publik contoh (pasangan privatnya tidak disimpan): browser bisa berlangganan, tetapi tidak ada yang mengirim.
+  pushPublicKey: () => ({
+    publicKey: "BMmeXyoFezlRWQwCdkSxE9cS3jN3Mo5mq3cDH802jfXjXYD_LSF9cxxcHe0zGi9xUtDttncq0w-zRveCCi-TsQs",
+  }),
+
   weeklyReport: () => {
     requireUser();
     return {

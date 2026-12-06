@@ -20,11 +20,13 @@ import {
 import { createApp } from "./app";
 import { resetCheckinStoreForTest } from "./services/checkinService";
 import { resetMeStoreForTest } from "./services/meService";
+import { resetPushStoreForTest, runAirAlerts, type StoredSubscription } from "./services/pushService";
 import { decryptPii, encryptPii } from "./utils/crypto";
 
 async function withServer(fn: (baseUrl: string) => Promise<void>) {
   resetMeStoreForTest();
   resetCheckinStoreForTest();
+  resetPushStoreForTest();
   const app = createApp({
     verifyToken: async (token) => {
       if (token === "valid-token") {
@@ -265,6 +267,8 @@ test("Protected /me/push-subscriptions, /me/report, and /webhooks/clerk work as 
       body: JSON.stringify({
         endpoint: "https://fcm.googleapis.com/fcm/send/example-sub",
         keys: { p256dh: "key-p256dh", auth: "key-auth" },
+        locationId: 1,
+        threshold: "sensitive",
       }),
     });
     assert.equal(pushRes.status, 201);
@@ -310,4 +314,108 @@ test("encryptPii and decryptPii round-trip WhatsApp numbers securely", () => {
   const encrypted = encryptPii(phone);
   assert.notEqual(encrypted, phone);
   assert.equal(decryptPii(encrypted), phone);
+});
+
+const PUSH_HEADERS = { Authorization: "Bearer valid-token", "Content-Type": "application/json" };
+
+async function subscribe(baseUrl: string, endpoint: string, threshold = "sensitive", locationId = 1) {
+  return fetch(`${baseUrl}/api/v1/me/push-subscriptions`, {
+    method: "POST",
+    headers: PUSH_HEADERS,
+    body: JSON.stringify({ endpoint, keys: { p256dh: "p", auth: "a" }, locationId, threshold }),
+  });
+}
+
+test("Push subscription rejects unknown locations and can be deleted", async () => {
+  await withServer(async (baseUrl) => {
+    assert.equal((await subscribe(baseUrl, "https://push.example/a", "sensitive", 9999)).status, 404);
+    assert.equal((await subscribe(baseUrl, "https://push.example/a")).status, 201);
+
+    const del = await fetch(`${baseUrl}/api/v1/me/push-subscriptions`, {
+      method: "DELETE",
+      headers: PUSH_HEADERS,
+      body: JSON.stringify({ endpoint: "https://push.example/a" }),
+    });
+    assert.equal(del.status, 204);
+    const result = await runAirAlerts(async () => {}, async () => {
+      throw new Error("should not read air without subscriptions");
+    });
+    assert.equal(result.subscriptions, 0);
+  });
+});
+
+test("Push public key and cron endpoint stay off until configured", async () => {
+  await withServer(async (baseUrl) => {
+    const key = await fetch(`${baseUrl}/api/v1/push/public-key`);
+    assert.deepEqual(await key.json(), { publicKey: null });
+
+    const run = await fetch(`${baseUrl}/api/v1/internal/air-alerts`, { method: "POST" });
+    assert.equal(run.status, 503);
+  });
+});
+
+test("Cron endpoint rejects a wrong secret", async () => {
+  process.env.VAPID_PUBLIC_KEY = "pub";
+  process.env.VAPID_PRIVATE_KEY = "priv";
+  process.env.PUSH_CRON_SECRET = "right-secret";
+  try {
+    await withServer(async (baseUrl) => {
+      const run = await fetch(`${baseUrl}/api/v1/internal/air-alerts`, {
+        method: "POST",
+        headers: { "x-cron-secret": "wrong-secret" },
+      });
+      assert.equal(run.status, 401);
+    });
+  } finally {
+    delete process.env.VAPID_PUBLIC_KEY;
+    delete process.env.VAPID_PRIVATE_KEY;
+    delete process.env.PUSH_CRON_SECRET;
+  }
+});
+
+test("runAirAlerts sends once per day and category, respects thresholds, and drops expired subscriptions", async () => {
+  await withServer(async (baseUrl) => {
+    await subscribe(baseUrl, "https://push.example/sensitive", "sensitive");
+    await subscribe(baseUrl, "https://push.example/unhealthy", "unhealthy");
+    await subscribe(baseUrl, "https://push.example/gone", "moderate");
+
+    const now = Date.parse("2026-12-07T05:00:00Z");
+    let aqi = 120; // sensitive
+    const read = async (locationId: number) => ({
+      location: { id: locationId, slug: "kota", name: "Kota Uji", province: "Uji", lat: 0, lon: 0 },
+      reading: {
+        locationId,
+        observedAt: new Date(now - 30 * 60_000).toISOString(),
+        aqi,
+        category: "sensitive" as const,
+        ispu: null,
+        ispuCategory: null,
+        dominantPollutant: "pm25" as const,
+        pollutants: { pm25: null, pm10: null, o3: null, no2: null, so2: null, co: null },
+        source: "open-meteo" as const,
+        stale: false,
+      },
+    });
+    const sent: { endpoint: string; payload: string }[] = [];
+    const send = async (sub: StoredSubscription, payload: string) => {
+      if (sub.endpoint.endsWith("/gone")) throw Object.assign(new Error("gone"), { statusCode: 410 });
+      sent.push({ endpoint: sub.endpoint, payload });
+    };
+
+    const first = await runAirAlerts(send, read, now);
+    assert.deepEqual(first, { subscriptions: 3, sent: 1, removed: 1, failed: 0 });
+    assert.equal(sent[0]!.endpoint, "https://push.example/sensitive");
+    assert.match(JSON.parse(sent[0]!.payload).title, /Kota Uji/);
+
+    const again = await runAirAlerts(send, read, now + 60 * 60_000);
+    assert.equal(again.sent, 0);
+
+    aqi = 170; // unhealthy: both remaining subscriptions get a new alert
+    const worse = await runAirAlerts(send, read, now + 2 * 60 * 60_000);
+    assert.deepEqual(worse, { subscriptions: 2, sent: 2, removed: 0, failed: 0 });
+
+    // Data lebih dari 3 jam tidak memicu peringatan.
+    const old = await runAirAlerts(send, read, now + 24 * 60 * 60_000);
+    assert.equal(old.sent, 0);
+  });
 });

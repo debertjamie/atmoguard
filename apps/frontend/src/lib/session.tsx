@@ -5,6 +5,7 @@ import { idID } from "@clerk/localizations/id-ID";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { ALERTS_KEY } from "./alerts";
 import { isMockApi, setTokenGetter } from "./api";
+import { disablePush } from "./push";
 import { mockCurrentUser, mockSignIn, mockSignOut } from "./mockApi";
 
 /** Tanpa publishable key Clerk, aplikasi memakai login tiruan. */
@@ -92,6 +93,7 @@ function ClerkSession({ children }: { children: ReactNode }) {
   }, [isLoaded, clerk, userId, displayName, email]);
 
   const signOut = useCallback(async () => {
+    await disablePush().catch(() => {}); // Perangkat ini tidak boleh terus menerima peringatan akun yang keluar.
     clearDeviceData();
     await clerk.signOut({ redirectUrl: "/masuk" });
   }, [clerk]);
@@ -129,6 +131,7 @@ function MockSession({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    await disablePush().catch(() => {});
     clearDeviceData();
     mockSignOut();
     setUser(null);
