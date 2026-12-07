@@ -29,6 +29,7 @@ import {
   UserExportResponseSchema,
 } from "@atmoguard/shared";
 import { createApp } from "./app";
+import { buildFirmsUrl, ingestFirms, parseFirmsCsv } from "./ingestion/firms";
 import {
   forecastFromRows,
   getIngestedForecast,
@@ -912,4 +913,50 @@ test("GET /api/v1/health reports db and cache checks", async () => {
     assert.deepEqual(json.checks, { db: true, cache: true });
     assert.equal(json.status, "ok");
   });
+});
+
+test("FIRMS: CSV becomes hotspots, bad rows and error pages are handled, endpoint needs the key", async () => {
+  const csv = [
+    "latitude,longitude,bright_ti4,scan,track,acq_date,acq_time,satellite,instrument,confidence,version,bright_ti5,frp,daynight",
+    "-2.21,113.92,330.5,0.4,0.4,2026-12-07,545,N,VIIRS,h,2.0NRT,290.1,12.3,D",
+    "-0.5,101.4,301.2,0.4,0.4,2026-12-07,1830,N,VIIRS,l,2.0NRT,288.0,,N",
+    "bukan,angka,,,,2026-12-07,0100,N,VIIRS,n,2.0NRT,,1,N",
+  ].join("\r\n");
+  const spots = parseFirmsCsv(csv, "VIIRS_SNPP_NRT");
+  assert.equal(spots.length, 2);
+  assert.deepEqual(spots[0], {
+    detectedAt: "2026-12-07T05:45:00.000Z",
+    lat: -2.21,
+    lon: 113.92,
+    frp: 12.3,
+    confidence: "high",
+    satellite: "VIIRS_SNPP_NRT",
+  });
+  assert.equal(spots[1]!.frp, null);
+  assert.equal(spots[1]!.confidence, "low");
+  assert.throws(() => parseFirmsCsv("Invalid MAP_KEY.", "VIIRS_SNPP_NRT"), /tidak mengirim CSV/);
+
+  assert.match(buildFirmsUrl("kunci", "VIIRS_SNPP_NRT"), /\/api\/area\/csv\/kunci\/VIIRS_SNPP_NRT\/94,-11,142,6\/1$/);
+  const urls: string[] = [];
+  const fakeFetch = (async (url: string) => {
+    urls.push(url);
+    return url.includes("NOAA20") ? new Response("down", { status: 500 }) : new Response(csv);
+  }) as unknown as typeof fetch;
+  const summary = await ingestFirms("kunci", fakeFetch);
+  assert.equal(urls.length, 2);
+  assert.equal(summary.fetched, 2);
+  assert.equal(summary.stored, 0); // tanpa Supabase tidak ada yang disimpan
+  assert.deepEqual(summary.errors, ["FIRMS HTTP 500 untuk VIIRS_NOAA20_NRT"]);
+
+  process.env.CRON_SECRET = "right-secret";
+  try {
+    await withServer(async (baseUrl) => {
+      const run = (secret: string) =>
+        fetch(`${baseUrl}/api/v1/internal/firms`, { method: "POST", headers: { "x-cron-secret": secret } });
+      assert.equal((await run("wrong-secret")).status, 401);
+      assert.equal((await run("right-secret")).status, 503); // FIRMS_MAP_KEY belum diisi
+    });
+  } finally {
+    delete process.env.CRON_SECRET;
+  }
 });

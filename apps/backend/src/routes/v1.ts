@@ -75,6 +75,7 @@ import {
   type TokenVerifier,
 } from "../middleware/auth";
 import { requireCronSecret } from "../middleware/cron";
+import { FIRMS_SOURCES, ingestFirms } from "../ingestion/firms";
 import { edgeCache } from "../middleware/edgeCache";
 import { authRateLimiter } from "../middleware/rateLimit";
 import {
@@ -771,6 +772,17 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       console.error("Ingestion gagal", err);
       return sendError(res, 500, "INTERNAL", "Gagal mengambil data udara");
     }
+  });
+
+  // Titik api NASA FIRMS ke tabel fire_hotspots, dipanggil setiap jam oleh .github/workflows/air-alerts.yml.
+  router.post("/internal/firms", authRateLimiter, requireCronSecret, async (_req, res) => {
+    const mapKey = process.env.FIRMS_MAP_KEY;
+    if (!mapKey) {
+      return sendError(res, 503, "UPSTREAM_UNAVAILABLE", "FIRMS_MAP_KEY belum dikonfigurasi");
+    }
+    const summary = await ingestFirms(mapKey);
+    // Semua satelit gagal berarti workflow perlu tahu (curl -f), sebagian gagal cukup tercatat.
+    return res.status(summary.errors.length === FIRMS_SOURCES.length ? 502 : 200).json(summary);
   });
 
   return router;

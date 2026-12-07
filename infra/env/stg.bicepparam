@@ -16,4 +16,5 @@ param apiSecrets = {
   'vapid-public-key': readEnvironmentVariable('VAPID_PUBLIC_KEY', '')
   'vapid-private-key': readEnvironmentVariable('VAPID_PRIVATE_KEY', '')
   'cron-secret': readEnvironmentVariable('CRON_SECRET', '')
+  'firms-map-key': readEnvironmentVariable('FIRMS_MAP_KEY', '')
 }
