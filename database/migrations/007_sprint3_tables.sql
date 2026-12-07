@@ -1,6 +1,11 @@
 -- AtmoGuard Sprint 3–4 Feature Tables Migration
 -- Adds tables for Haze ETA (FR7), Symptom Check-in & Personal Threshold (FR8),
--- and School Mode + WhatsApp Broadcast (FR10).
+-- and School Mode (FR10).
+--
+-- These tables already exist on staging (created before this file was numbered 007).
+-- Every statement is idempotent, so running this file again only adds what is missing,
+-- such as the RLS lines at the end. CREATE TABLE IF NOT EXISTS does not change
+-- columns of a table that already exists.
 
 -- 1. Fire Hotspots (FR7 - NASA FIRMS)
 CREATE TABLE IF NOT EXISTS fire_hotspots (
@@ -80,7 +85,9 @@ CREATE TABLE IF NOT EXISTS org_members (
   PRIMARY KEY (organization_id, user_id)
 );
 
--- 7. Broadcast Contacts (FR10 - encrypted WhatsApp numbers per UU PDP)
+-- 7. Broadcast Contacts (FR10)
+-- Not used yet: alerts go out via Web Push. wa_number is stored as plain text,
+-- so encrypt it in the app before this table holds real numbers (UU PDP).
 CREATE TABLE IF NOT EXISTS broadcast_contacts (
   contact_id BIGSERIAL PRIMARY KEY,
   organization_id BIGINT NOT NULL REFERENCES organizations(organization_id) ON DELETE CASCADE,
@@ -107,3 +114,14 @@ CREATE TABLE IF NOT EXISTS school_status (
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_school_status_org_date_slot
   ON school_status (organization_id, for_date, slot);
+
+-- Row Level Security: the backend uses the service role key, which bypasses RLS.
+-- With no policies, anon and authenticated clients cannot read or write these tables.
+ALTER TABLE fire_hotspots ENABLE ROW LEVEL SECURITY;
+ALTER TABLE haze_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE symptom_checkins ENABLE ROW LEVEL SECURITY;
+ALTER TABLE personal_thresholds ENABLE ROW LEVEL SECURITY;
+ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE org_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE broadcast_contacts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE school_status ENABLE ROW LEVEL SECURITY;
