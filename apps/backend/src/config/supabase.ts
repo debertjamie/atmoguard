@@ -22,3 +22,14 @@ export function getSupabaseClient(): SupabaseClient<Database> {
   cachedClient = createClient<Database>(supabaseUrl, supabaseServiceKey);
   return cachedClient;
 }
+
+/** Untuk /health: `true` bila Supabase menjawab, atau bila memang belum dikonfigurasi (memakai memori). */
+export async function isDatabaseReady(): Promise<boolean> {
+  if (!isSupabaseConfigured()) return true;
+  try {
+    const { error } = await getSupabaseClient().from("locations").select("location_id").limit(1);
+    return !error;
+  } catch {
+    return false;
+  }
+}
