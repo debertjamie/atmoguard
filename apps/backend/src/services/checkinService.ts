@@ -148,6 +148,28 @@ export async function countCheckinsSince(clerkUserId: string, sinceIso: string):
   return count ?? 0;
 }
 
+/** Semua catatan gejala pengguna, terbaru dulu (untuk ekspor data). */
+export async function listCheckins(clerkUserId: string): Promise<CheckinRecord[]> {
+  if (!isSupabaseConfigured()) {
+    return memory
+      .filter((c) => c.clerkUserId === clerkUserId)
+      .map(({ clerkUserId: _owner, idempotencyKey: _key, ...record }) => record)
+      .reverse();
+  }
+  const { data, error } = await getSupabaseClient()
+    .from("symptom_checkins")
+    .select(COLUMNS)
+    .eq("user_id", await userId(clerkUserId))
+    .order("checked_at", { ascending: false });
+  if (error || !data) throw new Error(`Gagal membaca catatan gejala: ${error?.message}`);
+  return data.map(toRecord);
+}
+
+/** Hanya untuk penyimpanan memori. Di Supabase barisnya ikut terhapus bersama baris users. */
+export function forgetCheckinsInMemory(clerkUserId: string): void {
+  for (let i = memory.length - 1; i >= 0; i--) if (memory[i]!.clerkUserId === clerkUserId) memory.splice(i, 1);
+}
+
 export function resetCheckinStoreForTest(): void {
   memory.length = 0;
 }

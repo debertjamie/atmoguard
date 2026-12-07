@@ -613,3 +613,22 @@ export const AdminSourcesResponseSchema = z.object({
   lastRun: IngestionRunSchema.nullable(),
 });
 export type AdminSourcesResponse = z.infer<typeof AdminSourcesResponseSchema>;
+
+// --- Ekspor dan hapus data pribadi (UU PDP) ---
+
+/** Semua data pribadi milik akun, untuk diunduh pengguna. */
+export const UserExportResponseSchema = z.object({
+  exportedAt: IsoDateTime,
+  profile: ProfileSchema,
+  favorites: z.array(FavoriteSchema),
+  family: z.array(FamilyMemberSchema),
+  checkins: z.array(CheckinRecordSchema),
+  reports: z.array(CitizenReportSchema),
+});
+export type UserExportResponse = z.infer<typeof UserExportResponseSchema>;
+
+export const DeleteAccountResponseSchema = z.object({
+  deleted: z.literal(true),
+  deletedAt: IsoDateTime,
+});
+export type DeleteAccountResponse = z.infer<typeof DeleteAccountResponseSchema>;

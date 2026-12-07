@@ -210,6 +210,11 @@ export async function removeFavorite(clerkUserId: string, locationId: number): P
   return true;
 }
 
+export function forgetProfileInMemory(clerkUserId: string): void {
+  profilesByUser.delete(clerkUserId);
+  favoritesByUser.delete(clerkUserId);
+}
+
 export function resetMeStoreForTest(): void {
   profilesByUser.clear();
   favoritesByUser.clear();

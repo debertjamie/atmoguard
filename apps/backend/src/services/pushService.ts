@@ -124,6 +124,10 @@ async function removeEndpoint(endpoint: string) {
   if (error) console.error("Gagal menghapus langganan push yang sudah dicabut", error.message);
 }
 
+export function forgetSubscriptionsInMemory(clerkUserId: string): void {
+  for (const [endpoint, sub] of memory) if (sub.clerkUserId === clerkUserId) memory.delete(endpoint);
+}
+
 export function resetPushStoreForTest() {
   memory.clear();
 }

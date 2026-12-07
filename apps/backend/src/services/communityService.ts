@@ -293,6 +293,26 @@ export async function deleteShelter(id: number): Promise<boolean> {
   return (data ?? []).length > 0;
 }
 
+/** Semua laporan milik pengguna, terbaru dulu (untuk ekspor data). */
+export async function listMyReports(clerkUserId: string): Promise<CitizenReport[]> {
+  if (!isSupabaseConfigured()) {
+    return memoryReports.filter((r) => r.clerkUserId === clerkUserId).map(publicReport).reverse();
+  }
+  const { data, error } = await getSupabaseClient()
+    .from("citizen_reports")
+    .select(REPORT_COLUMNS)
+    .eq("clerk_user_id", clerkUserId)
+    .order("reported_at", { ascending: false });
+  if (error || !data) throw new Error(`Gagal membaca laporan: ${error?.message}`);
+  return data.map(toReport);
+}
+
+export function forgetReportsInMemory(clerkUserId: string): void {
+  for (let i = memoryReports.length - 1; i >= 0; i--) {
+    if (memoryReports[i]!.clerkUserId === clerkUserId) memoryReports.splice(i, 1);
+  }
+}
+
 export function resetCommunityStoreForTest() {
   memoryReports.length = 0;
   memoryShelters.length = 0;

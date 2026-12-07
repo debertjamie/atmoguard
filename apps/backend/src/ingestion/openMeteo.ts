@@ -266,8 +266,7 @@ export async function ingestLocation(
   deduped.push({ at: observedAt, aqi, pm25 });
   historyBuffer.set(location.id, deduped.slice(-168));
 
-  cache.del(cacheKeys.aqiLatest(location.id));
-  cache.del(cacheKeys.aqiForecast(location.id));
+  await Promise.all([cache.del(cacheKeys.aqiLatest(location.id)), cache.del(cacheKeys.aqiForecast(location.id))]);
 
   await saveReading(reading);
   await saveForecast(location.id, observedAt, points);

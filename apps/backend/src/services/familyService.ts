@@ -225,6 +225,10 @@ export async function setFamilyAlertKey(id: number, key: string): Promise<void> 
   if (error) console.error("Gagal menyimpan last_alert_key keluarga", error.message);
 }
 
+export function forgetFamilyInMemory(clerkUserId: string): void {
+  memory.delete(clerkUserId);
+}
+
 export function resetFamilyStoreForTest(): void {
   memory.clear();
   nextId = 1;

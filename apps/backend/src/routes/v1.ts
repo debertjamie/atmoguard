@@ -10,6 +10,7 @@ import {
   type AqiHistoryResponse,
   type CreateCheckin,
   CreateCheckinSchema,
+  type DeleteAccountResponse,
   type CreateReportBody,
   CreateReportBodySchema,
   CurrentAqiQuerySchema,
@@ -52,6 +53,7 @@ import {
   type WeeklyReportQuery,
   WeeklyReportQuerySchema,
   type WeeklyReportResponse,
+  type UserExportResponse,
 } from "@atmoguard/shared";
 import {
   findLocationByIdRepo,
@@ -62,6 +64,7 @@ import {
   listLocationsRepo,
   searchLocationsRepo,
 } from "../db/aqiRepo";
+import { isDatabaseReady } from "../config/supabase";
 import { ensureUserByClerkId } from "../db/userRepo";
 import {
   getIngestionStatus,
@@ -82,6 +85,7 @@ import {
   validateParams,
   validateQuery,
 } from "../middleware/validate";
+import { deleteAccount, exportAccount } from "../services/accountService";
 import { cache, cacheKeys } from "../services/cache";
 import { weeklyReport } from "../services/reportService";
 import {
@@ -124,12 +128,15 @@ export function createV1Router(verifyToken?: TokenVerifier) {
   const router = Router();
   const requireAuth = createAuthMiddleware(verifyToken);
 
-  router.get("/health", (_req, res) => {
+  // Pemeriksaan kesiapan. Smoke test deploy memakai /api/health di app.ts, yang selalu 200.
+  router.get("/health", async (_req, res) => {
+    const [db, cacheOk] = await Promise.all([isDatabaseReady(), cache.ping()]);
     const body: HealthResponse = {
-      status: "ok",
+      status: db && cacheOk ? "ok" : "degraded",
       timestamp: new Date().toISOString(),
+      checks: { db, cache: cacheOk },
     };
-    res.json(body);
+    res.status(db && cacheOk ? 200 : 503).json(body);
   });
 
   router.get(
@@ -165,7 +172,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     validateParams(IdParamSchema),
     async (_req, res) => {
       const { id } = res.locals.params as { id: number };
-      const cached = cache.get<LocationAqiResponse>(cacheKeys.aqiLatest(id));
+      const cached = await cache.get<LocationAqiResponse>(cacheKeys.aqiLatest(id));
       if (cached) {
         return res.json(cached);
       }
@@ -180,7 +187,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
         location,
         reading,
       };
-      cache.set(cacheKeys.aqiLatest(id), body, 600);
+      await cache.set(cacheKeys.aqiLatest(id), body, 600);
       return res.json(body);
     },
   );
@@ -211,7 +218,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     validateParams(LocationIdParamSchema),
     async (_req, res) => {
       const { locationId } = res.locals.params as { locationId: number };
-      const cached = cache.get<ForecastResponse>(
+      const cached = await cache.get<ForecastResponse>(
         cacheKeys.aqiForecast(locationId),
       );
       if (cached) {
@@ -227,7 +234,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
         // Data contoh tidak di-cache, supaya prakiraan asli langsung tampil setelah ingest berikutnya.
         return res.json({ ...fixtures.fixtureForecast, locationId } satisfies ForecastResponse);
       }
-      cache.set(cacheKeys.aqiForecast(locationId), forecast, 3600);
+      await cache.set(cacheKeys.aqiForecast(locationId), forecast, 3600);
       return res.json(forecast);
     },
   );
@@ -315,6 +322,19 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       return res.status(204).send();
     },
   );
+
+  // --- UU PDP: unduh dan hapus data pribadi ---
+
+  router.get("/me/export", authRateLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
+    const body: UserExportResponse = await exportAccount(req.user!.id, req.user?.email);
+    return res.json(body);
+  });
+
+  router.delete("/me", authRateLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
+    await deleteAccount(req.user!.id);
+    const body: DeleteAccountResponse = { deleted: true, deletedAt: new Date().toISOString() };
+    return res.json(body);
+  });
 
   // --- FR14: mode keluarga ---
 
