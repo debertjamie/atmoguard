@@ -25,6 +25,7 @@ import {
   SchoolStatusResponseSchema,
   SheltersResponseSchema,
   ShelterSchema,
+  WeeklyReportResponseSchema,
 } from "@atmoguard/shared";
 import { createApp } from "./app";
 import {
@@ -315,12 +316,11 @@ test("Protected /me/push-subscriptions, /me/report, and /webhooks/clerk work as 
     });
     assert.equal(pushRes.status, 201);
 
-    const reportRes = await fetch(`${baseUrl}/api/v1/me/report?week=2026-W48`, {
+    const reportRes = await fetch(`${baseUrl}/api/v1/me/report?locationId=1`, {
       headers: { Authorization: "Bearer valid-token" },
     });
     assert.equal(reportRes.status, 200);
-    const reportJson = await reportRes.json();
-    assert.equal(reportJson.week, "2026-W48");
+    const reportJson = WeeklyReportResponseSchema.parse(await reportRes.json());
     assert.match(reportJson.disclaimer, /bukan alat diagnosis/i);
 
     const webhookRes = await fetch(`${baseUrl}/api/v1/webhooks/clerk`, {
@@ -846,5 +846,37 @@ test("runAirAlerts warns the caregiver once per day when a family member's city 
 
     aqiByCity[2] = 180; // Tidak sehat: Ibu dapat peringatan baru, Adik pertama kali.
     assert.equal((await runAirAlerts(send, read, now + 2 * 60 * 60_000)).familySent, 2);
+  });
+});
+
+test("Weekly report uses the city's stored readings and this week's check-ins", async () => {
+  await withServer(async (baseUrl) => {
+    const url = (q: string) => `${baseUrl}/api/v1/me/report${q}`;
+    const auth = { headers: USER_HEADERS };
+    assert.equal((await fetch(url("?locationId=1"))).status, 401);
+    assert.equal((await fetch(url(""), auth)).status, 400);
+    assert.equal((await fetch(url("?locationId=9999"), auth)).status, 404);
+
+    const empty = WeeklyReportResponseSchema.parse(await (await fetch(url("?locationId=1"), auth)).json());
+    assert.equal(empty.averageAqi, null);
+    assert.equal(empty.worstDay, null);
+    assert.equal(empty.checkinCount, 0);
+
+    const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+    const city = fixtures.fixtureLocations.find((l) => l.id === 1)!;
+    await ingestLocation(city, openMeteoFetch({ current: { time: omTime(hour - 3_600_000), us_aqi: 50, pm2_5: 12 } }));
+    await ingestLocation(city, openMeteoFetch({ current: { time: omTime(hour), us_aqi: 110, pm2_5: 40 } }));
+    await fetch(`${baseUrl}/api/v1/me/checkins`, {
+      method: "POST",
+      headers: USER_HEADERS,
+      body: JSON.stringify({ locationId: 2, symptoms: ["sesak"], inhalerUsed: false }),
+    });
+
+    const report = WeeklyReportResponseSchema.parse(await (await fetch(url("?locationId=1"), auth)).json());
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(hour);
+    assert.equal(report.to, today);
+    assert.equal(report.averageAqi, 80);
+    assert.deepEqual(report.worstDay, { date: today, aqi: 110, category: "sensitive" });
+    assert.equal(report.checkinCount, 1);
   });
 });

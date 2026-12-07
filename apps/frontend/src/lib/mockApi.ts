@@ -466,14 +466,25 @@ const handlers: Record<EndpointName, Handler> = {
     publicKey: "BMmeXyoFezlRWQwCdkSxE9cS3jN3Mo5mq3cDH802jfXjXYD_LSF9cxxcHe0zGi9xUtDttncq0w-zRveCCi-TsQs",
   }),
 
-  weeklyReport: () => {
-    requireUser();
+  // Sama dengan backend: jam-jam sejak 00.00 WIB enam hari lalu. Mock tidak mencatat waktu check-in, jadi jumlahnya total.
+  weeklyReport: ({ query }) => {
+    const user = requireUser();
+    const locationId = Number(query?.locationId);
+    findLocation(locationId);
+    const from = wibDate(Date.now() - 6 * 24 * HOUR);
+    const hours: { at: number; aqi: number }[] = [];
+    for (let at = Date.parse(`${from}T00:00:00+07:00`); at <= startOfHour(); at += HOUR) {
+      hours.push({ at, aqi: aqiAt(locationId, at) });
+    }
+    const worst = hours.reduce((a, b) => (b.aqi > a.aqi ? b : a));
     return {
-      week: "current",
+      locationId,
+      from,
+      to: wibDate(Date.now()),
       generatedAt: iso(Date.now()),
-      averageAqi: 72,
-      worstDay: { date: wibDate(Date.now()), aqi: 112, category: "sensitive" },
-      checkinCount: 0,
+      averageAqi: Math.round(hours.reduce((sum, h) => sum + h.aqi, 0) / hours.length),
+      worstDay: { date: wibDate(worst.at), aqi: worst.aqi, category: categoryForAqi(worst.aqi) },
+      checkinCount: user.checkins ?? 0,
       disclaimer: "Laporan ini bersifat informatif dan bukan alat diagnosis medis.",
     };
   },

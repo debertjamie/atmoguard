@@ -469,15 +469,27 @@ export type PushSubscriptionResponse = z.infer<
   typeof PushSubscriptionResponseSchema
 >;
 
+export const WeeklyReportQuerySchema = z.object({
+  locationId: z.coerce.number().int().positive(),
+});
+export type WeeklyReportQuery = z.infer<typeof WeeklyReportQuerySchema>;
+
+/** Tujuh hari WIB terakhir (termasuk hari ini) untuk satu kota, dari data yang tersimpan. */
 export const WeeklyReportResponseSchema = z.object({
-  week: z.string(),
+  locationId: z.number().int().positive(),
+  from: z.iso.date(),
+  to: z.iso.date(),
   generatedAt: IsoDateTime,
-  averageAqi: z.number().nonnegative(),
-  worstDay: z.object({
-    date: z.iso.date(),
-    aqi: z.number().int().nonnegative(),
-    category: AqiCategorySchema,
-  }),
+  /** `null` bila belum ada bacaan udara kota itu dalam tujuh hari ini. */
+  averageAqi: z.number().int().nonnegative().nullable(),
+  worstDay: z
+    .object({
+      date: z.iso.date(),
+      aqi: z.number().int().nonnegative(),
+      category: AqiCategorySchema,
+    })
+    .nullable(),
+  /** Catatan gejala dalam tujuh hari ini, dari semua kota. */
   checkinCount: z.number().int().nonnegative(),
   disclaimer: z.string(),
 });

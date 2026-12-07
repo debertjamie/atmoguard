@@ -18,16 +18,15 @@ export function ReportPage() {
   const location = useApi("locationAqi", idParams);
   const history = useApi("aqiHistory", idParams && { ...idParams, query: { hours: 168 } });
   const profile = useApi("getProfile", {});
-  const report = useApi("weeklyReport", {});
+  const report = useApi("weeklyReport", locationId ? { query: { locationId } } : null);
 
   const failed = [location, history, profile, report, ...(locationId ? [] : [here])].find((r) => r.status === "error");
 
-  const today = wibDate(Date.now());
-  const start = wibDate(Date.now() - 6 * 86_400_000);
-  // Rata-rata dan hari terburuk dihitung dari riwayat kota ini, karena angka di weeklyReport masih data contoh.
+  // Angka laporan dari backend. Riwayat per jam hanya untuk grafik batang.
+  const start = report.data?.from ?? "";
   const points = history.data?.points.filter((p) => wibDate(Date.parse(p.at)) >= start) ?? [];
-  const average = Math.round(points.reduce((sum, p) => sum + p.aqi, 0) / points.length);
-  const worst = points.reduce((a, b) => (b.aqi > a.aqi ? b : a), points[0]!);
+  const average = report.data?.averageAqi ?? null;
+  const worst = report.data?.worstDay ?? null;
 
   return (
     <div className="mx-auto w-full max-w-2xl px-5 pb-10 pt-12 sm:px-6 lg:px-8 print:px-0 print:pb-0 print:pt-8">
@@ -51,7 +50,7 @@ export function ReportPage() {
         </div>
       ) : !location.data || !history.data || !profile.data || !report.data ? (
         <Skeleton className="mt-6 h-96" />
-      ) : points.length === 0 ? (
+      ) : average === null || !worst ? (
         <div className="mt-6">
           <StateMessage
             title="Laporan belum tersedia"
@@ -61,7 +60,8 @@ export function ReportPage() {
       ) : (
         <>
           <p className="mt-1 text-lg text-slate">
-            {formatCalendarDay(start).date} sampai {formatCalendarDay(today).date} {today.slice(0, 4)}
+            {formatCalendarDay(report.data.from).date} sampai {formatCalendarDay(report.data.to).date}{" "}
+            {report.data.to.slice(0, 4)}
           </p>
 
           <p className="mt-8 flex items-end gap-2">
@@ -87,7 +87,7 @@ export function ReportPage() {
             />
             <Row
               label="Hari terburuk"
-              value={`${formatWeekday(worst.at)}, AQI ${worst.aqi} (${aqiInfo(worst.aqi).label})`}
+              value={`${formatWeekday(`${worst.date}T12:00:00+07:00`)}, AQI ${worst.aqi} (${aqiInfo(worst.aqi).label})`}
             />
             <Row label="Catatan gejala" value={`${report.data.checkinCount} kali`} />
           </dl>

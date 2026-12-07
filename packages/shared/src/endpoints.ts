@@ -192,6 +192,7 @@ export const endpoints = {
     method: "GET",
     path: "/api/v1/me/report",
     auth: "required",
+    query: s.WeeklyReportQuerySchema,
     response: s.WeeklyReportResponseSchema,
   },
   realtimeNegotiate: {
