@@ -342,9 +342,9 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     authRateLimiter,
     requireAuth,
     validateBody(CreateCheckinSchema),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const input = res.locals.body as CreateCheckin;
-      const { record, created } = createCheckin(req.user!.id, input);
+      const { record, created } = await createCheckin(req.user!.id, input);
       return res.status(created ? 201 : 200).json(record);
     },
   );
@@ -353,8 +353,8 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     "/me/threshold",
     authRateLimiter,
     requireAuth,
-    (req: AuthenticatedRequest, res) => {
-      const body = getPersonalThreshold(req.user!.id);
+    async (req: AuthenticatedRequest, res) => {
+      const body = await getPersonalThreshold(req.user!.id);
       return res.json(body);
     },
   );
@@ -478,10 +478,10 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     "/me/report",
     authRateLimiter,
     requireAuth,
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const week =
         typeof req.query.week === "string" ? req.query.week : "current";
-      const threshold = getPersonalThreshold(req.user!.id);
+      const threshold = await getPersonalThreshold(req.user!.id);
       const body: WeeklyReportResponse = {
         week,
         generatedAt: new Date().toISOString(),
