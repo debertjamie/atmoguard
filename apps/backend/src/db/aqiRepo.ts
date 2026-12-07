@@ -4,10 +4,13 @@ import {
   categoryForAqi,
   categoryForIspu,
   fixtures,
+  type ForecastResponse,
   type Location,
 } from "@atmoguard/shared";
 import { getSupabaseClient, isSupabaseConfigured } from "../config/supabase";
 import {
+  forecastFromRows,
+  getIngestedForecast,
   getIngestedHistory,
   getIngestedReading,
 } from "../ingestion/openMeteo";
@@ -172,6 +175,20 @@ export async function getLatestReadingRepo(
     ...fixtures.fixtureCurrentAqi.reading,
     locationId,
   };
+}
+
+/** Prakiraan terbaru dari tabel `forecasts`, atau dari memori bila tabelnya kosong, gagal dibaca, atau Supabase belum dikonfigurasi. */
+export async function getForecastRepo(locationId: number): Promise<ForecastResponse | null> {
+  if (isSupabaseConfigured()) {
+    const { data, error } = await getSupabaseClient()
+      .from("forecasts")
+      .select("issued_at, target_at, aqi_pred, pm25_pred")
+      .eq("location_id", locationId);
+    if (error) console.error("Gagal membaca prakiraan", error.message);
+    const stored = data ? forecastFromRows(locationId, data) : null;
+    if (stored) return stored;
+  }
+  return getIngestedForecast(locationId);
 }
 
 async function getStoredReading(locationId: number): Promise<AqiReading | null> {

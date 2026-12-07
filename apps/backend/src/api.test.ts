@@ -28,6 +28,7 @@ import {
 } from "@atmoguard/shared";
 import { createApp } from "./app";
 import {
+  forecastFromRows,
   getIngestedForecast,
   getIngestedReading,
   ingestLocation,
@@ -434,6 +435,32 @@ test("Ingested readings turn stale after 3 hours and daily forecast follows WIB 
   assert.equal(getIngestedReading(location.id, observed + 60 * 60_000)!.stale, false);
   assert.equal(getIngestedReading(location.id, observed + 4 * 60 * 60_000)!.stale, true);
   assert.equal(getIngestedForecast(location.id, observed + 4 * 60 * 60_000), null);
+});
+
+test("Forecast rows from the table use only the latest issue and turn stale after 3 hours", () => {
+  const row = (issued: string, target: string, aqi: number) => ({
+    issued_at: issued,
+    target_at: target,
+    aqi_pred: aqi,
+    pm25_pred: null,
+  });
+  // Format waktu seperti yang dikirim Postgres, urutan sengaja acak.
+  const rows = [
+    row("2026-12-06T16:00:00+00:00", "2026-12-06T17:00:00+00:00", 120),
+    row("2026-12-06T15:00:00+00:00", "2026-12-06T16:00:00+00:00", 300),
+    row("2026-12-06T16:00:00+00:00", "2026-12-06T16:00:00+00:00", 50),
+  ];
+  const issued = Date.parse("2026-12-06T16:00:00Z");
+  const forecast = forecastFromRows(7, rows, issued + 60 * 60_000)!;
+  assert.equal(ForecastResponseSchema.safeParse(forecast).success, true);
+  assert.equal(forecast.issuedAt, "2026-12-06T16:00:00.000Z");
+  assert.deepEqual(forecast.hourly.map((h) => [h.at, h.aqi]), [
+    ["2026-12-06T16:00:00.000Z", 50],
+    ["2026-12-06T17:00:00.000Z", 120],
+  ]);
+  assert.deepEqual(forecast.daily.map((d) => [d.date, d.aqiMax]), [["2026-12-06", 50], ["2026-12-07", 120]]);
+  assert.equal(forecastFromRows(7, rows, issued + 4 * 60 * 60_000), null);
+  assert.equal(forecastFromRows(7, []), null);
 });
 
 test("Internal ingest endpoint needs the cron secret", async () => {

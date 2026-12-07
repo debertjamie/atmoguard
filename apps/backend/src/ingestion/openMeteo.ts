@@ -36,11 +36,19 @@ export interface IngestionRunSummary {
 }
 
 /** Bacaan lebih tua dari ini ditandai `stale`, sama dengan aturan di db/aqiRepo.ts. */
-const STALE_MS = 3 * 60 * 60 * 1000;
+export const STALE_MS = 3 * 60 * 60 * 1000;
 const FORECAST_DAYS = 7;
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+const MODEL_VERSION = "cams";
 
-// Salinan di memori: dipakai bila Supabase belum dikonfigurasi, dan untuk prakiraan (belum disimpan ke tabel).
+/** Satu jam dari data per jam Open-Meteo, termasuk jam yang sudah lewat hari ini (untuk AQI maksimum harian). */
+export interface ForecastPoint {
+  at: string;
+  aqi: number;
+  pm25: number | null;
+}
+
+// Salinan di memori: bacaan terbaru replika ini, dan prakiraan bila Supabase belum dikonfigurasi.
 const latestReadings = new Map<number, AqiReading>();
 const latestForecasts = new Map<number, ForecastResponse>();
 const historyBuffer = new Map<
@@ -111,6 +119,88 @@ async function saveReading(reading: AqiReading) {
   if (error) throw new Error(`Gagal menyimpan bacaan: ${error.message}`);
 }
 
+/** Prakiraan per jam (72 jam ke depan) dan AQI maksimum per hari WIB, dari jam-jam yang urut waktu. */
+export function buildForecast(
+  locationId: number,
+  issuedAt: string,
+  points: ForecastPoint[],
+): ForecastResponse {
+  const hourly: ForecastResponse["hourly"] = [];
+  const dailyMax = new Map<string, number>();
+
+  for (const { at, aqi } of points) {
+    const day = wibDate(at);
+    if (aqi > (dailyMax.get(day) ?? -1)) dailyMax.set(day, aqi);
+    // Jam yang sudah lewat tidak masuk prakiraan per jam.
+    if (at >= issuedAt && hourly.length < 72) {
+      hourly.push({ at, aqi, category: categoryForAqi(aqi) });
+    }
+  }
+
+  const daily: ForecastResponse["daily"] = [...dailyMax.entries()]
+    .filter(([date]) => date >= wibDate(issuedAt))
+    .slice(0, FORECAST_DAYS)
+    .map(([date, aqiMax]) => ({ date, aqiMax, category: categoryForAqi(aqiMax) }));
+
+  return { locationId, issuedAt, modelVersion: MODEL_VERSION, hourly, daily };
+}
+
+/**
+ * Simpan prakiraan ke tabel `forecasts` supaya tetap ada saat container tidur atau di replika lain.
+ * Hanya prakiraan terbaru per kota yang dipakai, jadi yang lebih lama dihapus agar tabel tidak terus membesar.
+ */
+async function saveForecast(locationId: number, issuedAt: string, points: ForecastPoint[]) {
+  if (!isSupabaseConfigured() || points.length === 0) return;
+  const supabase = getSupabaseClient();
+  const { data: existing, error: readError } = await supabase
+    .from("forecasts")
+    .select("forecast_id")
+    .eq("location_id", locationId)
+    .eq("issued_at", issuedAt)
+    .limit(1);
+  if (readError) throw new Error(`Gagal membaca forecasts: ${readError.message}`);
+
+  if (!existing || existing.length === 0) {
+    const { error } = await supabase.from("forecasts").insert(
+      points.map((p) => ({
+        location_id: locationId,
+        issued_at: issuedAt,
+        target_at: p.at,
+        aqi_pred: p.aqi,
+        pm25_pred: p.pm25,
+        category: categoryForAqi(p.aqi),
+        model_version: MODEL_VERSION,
+      })),
+    );
+    if (error) throw new Error(`Gagal menyimpan prakiraan: ${error.message}`);
+  }
+
+  const { error: deleteError } = await supabase
+    .from("forecasts")
+    .delete()
+    .eq("location_id", locationId)
+    .lt("issued_at", issuedAt);
+  if (deleteError) throw new Error(`Gagal menghapus prakiraan lama: ${deleteError.message}`);
+}
+
+/** Baris tabel `forecasts` ke ForecastResponse. Hanya terbitan terbaru yang dipakai, `null` bila kosong atau basi. */
+export function forecastFromRows(
+  locationId: number,
+  rows: Array<{ issued_at: string; target_at: string; aqi_pred: number; pm25_pred: number | null }>,
+  now = Date.now(),
+): ForecastResponse | null {
+  if (rows.length === 0) return null;
+  // Waktu dari Postgres berformat "+00:00", disamakan dulu ke ISO "Z".
+  const iso = (t: string) => new Date(t).toISOString();
+  const issuedAt = rows.map((r) => iso(r.issued_at)).reduce((a, b) => (a > b ? a : b));
+  if (now - Date.parse(issuedAt) > STALE_MS) return null;
+  const points = rows
+    .filter((r) => iso(r.issued_at) === issuedAt)
+    .map((r) => ({ at: iso(r.target_at), aqi: r.aqi_pred, pm25: r.pm25_pred }))
+    .sort((a, b) => (a.at < b.at ? -1 : 1));
+  return buildForecast(locationId, issuedAt, points);
+}
+
 export async function ingestLocation(
   location: Location,
   fetchFn: typeof fetch = fetch,
@@ -157,37 +247,16 @@ export async function ingestLocation(
 
   const times = payload.hourly?.time ?? [];
   const hourlyAqis = payload.hourly?.us_aqi ?? [];
+  const hourlyPm25 = payload.hourly?.pm2_5 ?? [];
 
-  const hourly: ForecastResponse["hourly"] = [];
-  const dailyMax = new Map<string, number>();
-
+  const points: ForecastPoint[] = [];
   for (let i = 0; i < times.length; i++) {
     const at = toIsoUtc(times[i]);
     const value = hourlyAqis[i];
     if (at === null || value == null) continue; // Jam tanpa data dilewati, bukan diisi tebakan.
-    const hAqi = Math.max(0, Math.round(value));
-
-    const day = wibDate(at);
-    if (hAqi > (dailyMax.get(day) ?? -1)) dailyMax.set(day, hAqi);
-
-    // Jam yang sudah lewat tidak masuk prakiraan per jam.
-    if (at >= observedAt && hourly.length < 72) {
-      hourly.push({ at, aqi: hAqi, category: categoryForAqi(hAqi) });
-    }
+    points.push({ at, aqi: Math.max(0, Math.round(value)), pm25: hourlyPm25[i] ?? null });
   }
-
-  const daily: ForecastResponse["daily"] = [...dailyMax.entries()]
-    .filter(([date]) => date >= wibDate(observedAt))
-    .slice(0, FORECAST_DAYS)
-    .map(([date, aqiMax]) => ({ date, aqiMax, category: categoryForAqi(aqiMax) }));
-
-  const forecast: ForecastResponse = {
-    locationId: location.id,
-    issuedAt: observedAt,
-    modelVersion: "cams",
-    hourly,
-    daily,
-  };
+  const forecast = buildForecast(location.id, observedAt, points);
 
   latestReadings.set(location.id, reading);
   latestForecasts.set(location.id, forecast);
@@ -201,6 +270,7 @@ export async function ingestLocation(
   cache.del(cacheKeys.aqiForecast(location.id));
 
   await saveReading(reading);
+  await saveForecast(location.id, observedAt, points);
   return { reading, forecast };
 }
 

@@ -79,7 +79,8 @@ async function checkAir(locationId: number) {
 
 /**
  * Mengecek udara secara berkala selama aplikasi terbuka.
- * shortcut: tidak berjalan saat aplikasi ditutup, ganti ke Web Push setelah backend bisa mengirimnya.
+ * Saat aplikasi ditutup, peringatan datang lewat Web Push (apps/backend/src/services/pushService.ts)
+ * dengan `tag` yang sama, jadi notifikasinya tidak dobel.
  */
 export function useAirAlerts(locationId: number | null) {
   useEffect(() => {
