@@ -38,6 +38,8 @@ import {
 import { resetCheckinStoreForTest } from "./services/checkinService";
 import { profileFromRow, resetMeStoreForTest } from "./services/meService";
 import { resetCommunityStoreForTest } from "./services/communityService";
+import { resetFamilyStoreForTest } from "./services/familyService";
+import { resetRateLimitsForTest } from "./middleware/rateLimit";
 import { resetPushStoreForTest, runAirAlerts, type StoredSubscription } from "./services/pushService";
 import { decryptPii, encryptPii } from "./utils/crypto";
 
@@ -47,6 +49,8 @@ async function withServer(fn: (baseUrl: string) => Promise<void>) {
   resetIngestionStoreForTest();
   resetPushStoreForTest();
   resetCommunityStoreForTest();
+  resetFamilyStoreForTest();
+  resetRateLimitsForTest();
   const app = createApp({
     verifyToken: async (token) => {
       if (token === "valid-token") {
@@ -572,7 +576,7 @@ test("runAirAlerts sends once per day and category, respects thresholds, and dro
     };
 
     const first = await runAirAlerts(send, read, now);
-    assert.deepEqual(first, { subscriptions: 3, sent: 1, removed: 1, failed: 0 });
+    assert.deepEqual(first, { subscriptions: 3, sent: 1, familySent: 0, removed: 1, failed: 0 });
     assert.equal(sent[0]!.endpoint, "https://push.example/sensitive");
     assert.match(JSON.parse(sent[0]!.payload).title, /Kota Uji/);
 
@@ -581,7 +585,7 @@ test("runAirAlerts sends once per day and category, respects thresholds, and dro
 
     aqi = 170; // unhealthy: both remaining subscriptions get a new alert
     const worse = await runAirAlerts(send, read, now + 2 * 60 * 60_000);
-    assert.deepEqual(worse, { subscriptions: 2, sent: 2, removed: 0, failed: 0 });
+    assert.deepEqual(worse, { subscriptions: 2, sent: 2, familySent: 0, removed: 0, failed: 0 });
 
     // Data lebih dari 3 jam tidak memicu peringatan.
     const old = await runAirAlerts(send, read, now + 24 * 60 * 60_000);
@@ -741,4 +745,106 @@ test("Profile rows from the users table fill missing prefs and conditions", () =
   assert.deepEqual(profile.conditions, ["none"]);
   assert.deepEqual(profile.prefs, { realtime: true, daily: true, forecast: true, weekly: true });
   assert.equal(profile.createdAt, "2026-12-07T08:00:00.000Z");
+});
+
+test("Family mode: CRUD per account, limit of five, and validation", async () => {
+  await withServer(async (baseUrl) => {
+    const url = `${baseUrl}/api/v1/me/family`;
+    const ibu = { name: "Ibu", locationId: 2, conditions: ["elderly", "asthma"], threshold: "sensitive" };
+
+    assert.equal((await fetch(url)).status, 401);
+    assert.equal((await fetch(url, { method: "POST", headers: USER_HEADERS, body: JSON.stringify({ ...ibu, locationId: 9999 }) })).status, 404);
+    assert.equal(
+      (await fetch(url, { method: "POST", headers: USER_HEADERS, body: JSON.stringify({ ...ibu, conditions: ["none", "asthma"] }) })).status,
+      400,
+    );
+
+    const created = await fetch(url, { method: "POST", headers: USER_HEADERS, body: JSON.stringify(ibu) });
+    assert.equal(created.status, 201);
+    const member = await created.json();
+    assert.equal(member.name, "Ibu");
+    assert.equal(member.location.id, 2);
+    assert.deepEqual(member.conditions, ["elderly", "asthma"]);
+
+    // Akun lain tidak melihat dan tidak bisa mengubah anggota ini.
+    const other = await fetch(url, { headers: ADMIN_HEADERS });
+    assert.deepEqual((await other.json()).members, []);
+    const steal = await fetch(`${url}/${member.id}`, { method: "PATCH", headers: ADMIN_HEADERS, body: JSON.stringify({ name: "X" }) });
+    assert.equal(steal.status, 404);
+    assert.equal((await fetch(`${url}/${member.id}`, { method: "DELETE", headers: ADMIN_HEADERS })).status, 404);
+
+    const patched = await fetch(`${url}/${member.id}`, {
+      method: "PATCH",
+      headers: USER_HEADERS,
+      body: JSON.stringify({ threshold: "unhealthy", locationId: 3 }),
+    });
+    assert.equal(patched.status, 200);
+    const updated = await patched.json();
+    assert.equal(updated.threshold, "unhealthy");
+    assert.equal(updated.location.id, 3);
+    assert.equal(updated.name, "Ibu");
+    assert.equal((await fetch(`${url}/${member.id}`, { method: "PATCH", headers: USER_HEADERS, body: "{}" })).status, 400);
+
+    for (let i = 0; i < 4; i++) {
+      const res = await fetch(url, { method: "POST", headers: USER_HEADERS, body: JSON.stringify({ ...ibu, name: `Anggota ${i}` }) });
+      assert.equal(res.status, 201);
+    }
+    const sixth = await fetch(url, { method: "POST", headers: USER_HEADERS, body: JSON.stringify(ibu) });
+    assert.equal(sixth.status, 400);
+
+    assert.equal((await fetch(`${url}/${member.id}`, { method: "DELETE", headers: USER_HEADERS })).status, 204);
+    assert.equal((await fetch(`${url}/${member.id}`, { method: "DELETE", headers: USER_HEADERS })).status, 404);
+    assert.equal((await (await fetch(url, { headers: USER_HEADERS })).json()).members.length, 4);
+  });
+});
+
+test("runAirAlerts warns the caregiver once per day when a family member's city reaches their threshold", async () => {
+  await withServer(async (baseUrl) => {
+    // Pengasuh tinggal di kota 1 dengan udara baik, ibunya di kota 2.
+    await subscribe(baseUrl, "https://push.example/caregiver", "unhealthy", 1);
+    const add = (body: object) =>
+      fetch(`${baseUrl}/api/v1/me/family`, { method: "POST", headers: USER_HEADERS, body: JSON.stringify(body) });
+    await add({ name: "Ibu", locationId: 2, conditions: ["elderly"], threshold: "sensitive" });
+    await add({ name: "Adik", locationId: 2, conditions: ["none"], threshold: "unhealthy" });
+    // Anggota milik akun tanpa langganan push tidak memicu apa pun.
+    await fetch(`${baseUrl}/api/v1/me/family`, {
+      method: "POST",
+      headers: ADMIN_HEADERS,
+      body: JSON.stringify({ name: "Kakek", locationId: 2, conditions: ["elderly"], threshold: "moderate" }),
+    });
+
+    const now = Date.parse("2026-12-07T05:00:00Z");
+    const aqiByCity: Record<number, number> = { 1: 40, 2: 130 };
+    const read = async (locationId: number) => ({
+      location: { id: locationId, slug: `kota-${locationId}`, name: `Kota ${locationId}`, province: "Uji", lat: 0, lon: 0 },
+      reading: {
+        locationId,
+        observedAt: new Date(now - 30 * 60_000).toISOString(),
+        aqi: aqiByCity[locationId]!,
+        category: "sensitive" as const,
+        ispu: null,
+        ispuCategory: null,
+        dominantPollutant: "pm25" as const,
+        pollutants: { pm25: null, pm10: null, o3: null, no2: null, so2: null, co: null },
+        source: "open-meteo" as const,
+        stale: false,
+      },
+    });
+    const sent: string[] = [];
+    const send = async (_sub: StoredSubscription, payload: string) => {
+      sent.push(payload);
+    };
+
+    const first = await runAirAlerts(send, read, now);
+    assert.deepEqual(first, { subscriptions: 1, sent: 1, familySent: 1, removed: 0, failed: 0 });
+    const payload = JSON.parse(sent[0]!);
+    assert.match(payload.title, /Ibu/);
+    assert.match(payload.body, /Kota 2, AQI 130/);
+    assert.equal(payload.url, "/keluarga");
+
+    assert.equal((await runAirAlerts(send, read, now + 60 * 60_000)).familySent, 0);
+
+    aqiByCity[2] = 180; // Tidak sehat: Ibu dapat peringatan baru, Adik pertama kali.
+    assert.equal((await runAirAlerts(send, read, now + 2 * 60 * 60_000)).familySent, 2);
+  });
 });
