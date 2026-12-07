@@ -103,6 +103,36 @@ export const endpoints = {
     params: IdParam("locationId"),
     response: null, // 204 No Content
   },
+  listFamily: {
+    method: "GET",
+    path: "/api/v1/me/family",
+    auth: "required",
+    response: s.FamilyMembersResponseSchema,
+  },
+  /** 201, 404 jika kota tidak ada, 400 jika sudah MAX_FAMILY_MEMBERS anggota */
+  addFamilyMember: {
+    method: "POST",
+    path: "/api/v1/me/family",
+    auth: "required",
+    body: s.FamilyMemberBodySchema,
+    response: s.FamilyMemberSchema,
+  },
+  /** 404 jika anggota bukan milik akun ini */
+  updateFamilyMember: {
+    method: "PATCH",
+    path: "/api/v1/me/family/:id",
+    auth: "required",
+    params: IdParam("id"),
+    body: s.UpdateFamilyMemberBodySchema,
+    response: s.FamilyMemberSchema,
+  },
+  removeFamilyMember: {
+    method: "DELETE",
+    path: "/api/v1/me/family/:id",
+    auth: "required",
+    params: IdParam("id"),
+    response: null, // 204 No Content
+  },
   haze: {
     method: "GET",
     path: "/api/v1/haze",

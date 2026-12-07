@@ -204,31 +204,34 @@ export type Database = {
       family_links: {
         Row: {
           caregiver_id: number
+          conditions: string[]
           created_at: string
+          last_alert_key: string | null
           link_id: number
           location_id: number
           member_name: string
-          sensitivity: string
-          threshold: number
+          threshold: string
         }
         ComputedFields: never
         Insert: {
           caregiver_id: number
+          conditions?: string[]
           created_at?: string
+          last_alert_key?: string | null
           link_id?: number
           location_id: number
           member_name: string
-          sensitivity?: string
-          threshold?: number
+          threshold?: string
         }
         Update: {
           caregiver_id?: number
+          conditions?: string[]
           created_at?: string
+          last_alert_key?: string | null
           link_id?: number
           location_id?: number
           member_name?: string
-          sensitivity?: string
-          threshold?: number
+          threshold?: string
         }
         Relationships: [
           {
