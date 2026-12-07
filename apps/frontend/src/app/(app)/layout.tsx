@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { Skeleton, StateMessage } from "@/components/ui";
+import { Skeleton, SlowNotice, StateMessage } from "@/components/ui";
 import { ActiveLocationProvider } from "@/lib/activeLocation";
 import { ApiRequestError, errorMessage } from "@/lib/api";
 import { useSession } from "@/lib/session";
@@ -19,7 +19,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     profile.status === "error" && profile.error instanceof ApiRequestError && profile.error.status === 401;
 
   useEffect(() => {
-    if (ready && !user) router.replace("/masuk");
+    // Setelah masuk, Clerk membuka lagi halaman yang tadi dituju lewat redirect_url.
+    if (ready && !user) router.replace(`/masuk?redirect_url=${encodeURIComponent(location.pathname + location.search)}`);
     else if (profile.status === "success" && !profile.data.onboarded) router.replace("/onboarding");
   }, [ready, user, profile.status, profile.data, router]);
 
@@ -47,6 +48,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <Skeleton className="h-10 w-40" />
         <Skeleton className="mx-auto h-52 w-52 rounded-full" />
         <Skeleton className="h-24" />
+        <SlowNotice className="text-center" />
       </div>
     );
   }

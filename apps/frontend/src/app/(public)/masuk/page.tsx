@@ -28,8 +28,14 @@ export default function SignInPage() {
       onBack={() => router.push("/")}
       onAuthenticated={(name, email, isNewUser) => {
         mockSignIn(name, email, isNewUser);
-        router.replace(isNewUser ? "/onboarding" : "/beranda");
+        router.replace(isNewUser ? "/onboarding" : returnPath());
       }}
     />
   );
+}
+
+/** Halaman yang tadi dituju sebelum diminta masuk. Hanya alamat di situs ini, supaya tidak bisa dipakai mengalihkan ke situs lain. */
+function returnPath() {
+  const target = new URLSearchParams(location.search).get("redirect_url");
+  return target?.startsWith("/") && !target.startsWith("//") ? target : "/beranda";
 }

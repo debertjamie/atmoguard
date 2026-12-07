@@ -1,6 +1,6 @@
 "use client";
 
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
+import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { aqiInfo } from "@/lib/aqi";
 import { CheckIcon } from "./icons";
 
@@ -176,6 +176,22 @@ export function Switch({
 }
 
 /** Placeholder saat data dimuat. */
+/**
+ * Muncul setelah 5 detik menunggu. Server API tidur saat sepi, jadi permintaan pertama bisa butuh hingga satu menit.
+ */
+export function SlowNotice({ className = "mt-4" }: { className?: string }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 5000);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <p role="status" className={`${className} text-lg`}>
+      {slow && "Server sedang dinyalakan. Mohon tunggu sebentar, biasanya kurang dari satu menit."}
+    </p>
+  );
+}
+
 export function Skeleton({ className = "" }: { className?: string }) {
   return (
     <div

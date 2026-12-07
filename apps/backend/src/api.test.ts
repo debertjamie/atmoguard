@@ -247,6 +247,12 @@ test("Protected /me/checkins supports idempotency and updates /me/threshold samp
       inhalerUsed: true,
       idempotencyKey: "offline-sync-001",
     };
+    // Paparan PM2.5 dihitung dari data kota itu, bukan angka tetap.
+    const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+    await ingestLocation(
+      fixtures.fixtureLocations.find((l) => l.id === 1)!,
+      openMeteoFetch({ current: { time: omTime(hour), us_aqi: 110, pm2_5: 40 } }),
+    );
 
     const firstRes = await fetch(`${baseUrl}/api/v1/me/checkins`, {
       method: "POST",
@@ -256,6 +262,7 @@ test("Protected /me/checkins supports idempotency and updates /me/threshold samp
     assert.equal(firstRes.status, 201);
     const firstJson = await firstRes.json();
     assert.equal(CheckinRecordSchema.safeParse(firstJson).success, true);
+    assert.equal(firstJson.exposurePm2524h, 40);
 
     const retryRes = await fetch(`${baseUrl}/api/v1/me/checkins`, {
       method: "POST",
@@ -276,6 +283,14 @@ test("Protected /me/checkins supports idempotency and updates /me/threshold samp
       true,
     );
     assert.equal(thresholdJson.nSamples, 1);
+    // Belum ada batas dari model, jadi yang dipakai batas umum.
+    assert.equal(thresholdJson.isPersonalized, false);
+    assert.equal(thresholdJson.pm25Threshold, 35.4);
+
+    const otherUser = await fetch(`${baseUrl}/api/v1/me/threshold`, {
+      headers: { Authorization: "Bearer admin-token" },
+    });
+    assert.equal((await otherUser.json()).nSamples, 0);
   });
 });
 
