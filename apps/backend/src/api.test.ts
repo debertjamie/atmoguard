@@ -36,7 +36,7 @@ import {
   resetIngestionStoreForTest,
 } from "./ingestion/openMeteo";
 import { resetCheckinStoreForTest } from "./services/checkinService";
-import { resetMeStoreForTest } from "./services/meService";
+import { profileFromRow, resetMeStoreForTest } from "./services/meService";
 import { resetCommunityStoreForTest } from "./services/communityService";
 import { resetPushStoreForTest, runAirAlerts, type StoredSubscription } from "./services/pushService";
 import { decryptPii, encryptPii } from "./utils/crypto";
@@ -683,4 +683,62 @@ test("Clean air places: admin manages them, public list shows only nearby places
     );
     assert.deepEqual(all.shelters.map((s) => s.name).sort(), ["Dekat", "Jakarta"]);
   });
+});
+
+test("A new profile starts before onboarding and keeps its answers", async () => {
+  await withServer(async (baseUrl) => {
+    const get = async () => ProfileSchema.parse(await (await fetch(`${baseUrl}/api/v1/me/profile`, { headers: USER_HEADERS })).json());
+    const fresh = await get();
+    assert.equal(fresh.onboarded, false);
+    assert.deepEqual(fresh.conditions, ["none"]);
+
+    await fetch(`${baseUrl}/api/v1/me/profile`, {
+      method: "PATCH",
+      headers: USER_HEADERS,
+      body: JSON.stringify({ conditions: ["asthma", "elderly"], threshold: "moderate", onboarded: true }),
+    });
+    const saved = await get();
+    assert.equal(saved.onboarded, true);
+    assert.deepEqual(saved.conditions, ["asthma", "elderly"]);
+    assert.equal(saved.threshold, "moderate");
+  });
+});
+
+test("Favorites show the city's latest reading and reject unknown cities", async () => {
+  await withServer(async (baseUrl) => {
+    const location = fixtures.fixtureLocations[1]!;
+    const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+    await ingestLocation(location, openMeteoFetch({ current: { time: omTime(hour), us_aqi: 177 } }));
+
+    const add = (locationId: number) =>
+      fetch(`${baseUrl}/api/v1/me/favorites`, { method: "POST", headers: USER_HEADERS, body: JSON.stringify({ locationId }) });
+    assert.equal((await add(999)).status, 404);
+    assert.equal((await add(location.id)).status, 201);
+
+    const list = FavoritesResponseSchema.parse(
+      await (await fetch(`${baseUrl}/api/v1/me/favorites`, { headers: USER_HEADERS })).json(),
+    );
+    assert.equal(list.favorites[0]!.location.id, location.id);
+    assert.equal(list.favorites[0]!.current?.aqi, 177);
+  });
+});
+
+test("Profile rows from the users table fill missing prefs and conditions", () => {
+  const profile = profileFromRow(
+    {
+      user_id: 1,
+      nama: "",
+      email: "",
+      conditions: [],
+      alert_threshold: "unhealthy",
+      prefs: { weekly: true },
+      onboarded: true,
+      created_at: "2026-12-07T08:00:00+00:00",
+    },
+    undefined,
+  );
+  assert.equal(ProfileSchema.safeParse(profile).success, true);
+  assert.deepEqual(profile.conditions, ["none"]);
+  assert.deepEqual(profile.prefs, { realtime: true, daily: true, forecast: true, weekly: true });
+  assert.equal(profile.createdAt, "2026-12-07T08:00:00.000Z");
 });

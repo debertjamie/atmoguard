@@ -731,7 +731,9 @@ export type Database = {
           email: string
           nama: string
           notifications_enabled: boolean
+          onboarded: boolean
           password_hash: string | null
+          prefs: Json
           user_id: number
         }
         ComputedFields: never
@@ -743,7 +745,9 @@ export type Database = {
           email: string
           nama: string
           notifications_enabled?: boolean
+          onboarded?: boolean
           password_hash?: string | null
+          prefs?: Json
           user_id?: number
         }
         Update: {
@@ -754,7 +758,9 @@ export type Database = {
           email?: string
           nama?: string
           notifications_enabled?: boolean
+          onboarded?: boolean
           password_hash?: string | null
+          prefs?: Json
           user_id?: number
         }
         Relationships: []

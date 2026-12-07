@@ -238,8 +238,8 @@ export function createV1Router(verifyToken?: TokenVerifier) {
 
   // --- Authenticated /me endpoints ---
 
-  router.get("/me/profile", authRateLimiter, requireAuth, (req: AuthenticatedRequest, res) => {
-    const profile = getProfile(req.user!.id, req.user?.email);
+  router.get("/me/profile", authRateLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
+    const profile = await getProfile(req.user!.id, req.user?.email);
     return res.json(profile);
   });
 
@@ -248,9 +248,9 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     authRateLimiter,
     requireAuth,
     validateBody(UpdateProfileBodySchema),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const patch = res.locals.body as UpdateProfileBody;
-      const updated = updateProfile(req.user!.id, patch, req.user?.email);
+      const updated = await updateProfile(req.user!.id, patch, req.user?.email);
       return res.json(updated);
     },
   );
@@ -259,9 +259,9 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     "/me/favorites",
     authRateLimiter,
     requireAuth,
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const body: FavoritesResponse = {
-        favorites: getFavorites(req.user!.id),
+        favorites: await getFavorites(req.user!.id),
       };
       return res.json(body);
     },
@@ -272,9 +272,9 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     authRateLimiter,
     requireAuth,
     validateBody(AddFavoriteBodySchema),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const { locationId } = res.locals.body as { locationId: number };
-      const result = addFavorite(req.user!.id, locationId);
+      const result = await addFavorite(req.user!.id, locationId);
       if (!result.ok) {
         return sendError(res, result.status, result.code, result.message);
       }
@@ -287,9 +287,9 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     authRateLimiter,
     requireAuth,
     validateParams(LocationIdParamSchema),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const { locationId } = res.locals.params as { locationId: number };
-      const removed = removeFavorite(req.user!.id, locationId);
+      const removed = await removeFavorite(req.user!.id, locationId);
       if (!removed) {
         return sendError(
           res,
