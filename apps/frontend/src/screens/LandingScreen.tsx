@@ -1,95 +1,61 @@
 "use client";
 
-import { Logo, LogoMark } from "@/components/Logo";
-import { Button } from "@/components/ui";
-import { BellIcon, ChartIcon, MapPinIcon } from "@/components/icons";
+import Link from "next/link";
+import { useState } from "react";
+import { LogoMark } from "@/components/Logo";
+import { MegaMendung } from "@/components/MegaMendung";
+import { aqiInfo } from "@/lib/aqi";
 
-const FEATURES = [
-  {
-    Icon: MapPinIcon,
-    title: "Pemantauan real-time",
-    body: "Data AQI kotamu, diperbarui sepanjang hari.",
-    color: "#0EA5E9",
-    soft: "rgba(14,165,233,0.12)",
-  },
-  {
-    Icon: BellIcon,
-    title: "Peringatan personal",
-    body: "Dapat notifikasi begitu kualitas udara melewati batasmu.",
-    color: "#00E6B1",
-    soft: "rgba(0, 230, 177, 0.12)",
-  },
-  {
-    Icon: ChartIcon,
-    title: "Prakiraan 7 hari",
-    body: "Rencanakan aktivitas dengan prakiraan kualitas udara dan tips pencegahan.",
-    color: "#FF5C00",
-    soft: "rgba(255, 92, 0, 0.12)",
-  },
-];
-
+/** Pengunjung menggeser AQI dan langsung melihat langit, awan, dan sarannya berubah. */
 export function LandingScreen({ onGetStarted }: { onGetStarted: () => void }) {
+  const [aqi, setAqi] = useState(40);
+  const info = aqiInfo(aqi);
+
   return (
-    <div className="relative mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pb-10 pt-12 sm:px-8">
-      {/* Atmospheric radial glow */}
-      <div
-        className="pointer-events-none absolute left-0 right-0 top-0 h-96"
-        style={{background: "radial-gradient(ellipse 60% 50% at 50% 0%, rgba(14,165,233,0.15) 0%, transparent 70%)",}}
-      />
-
-      {/* Hero */}
-      <div className="relative flex flex-1 flex-col items-center justify-center text-center">
-        <div className="relative mb-6 flex h-32 w-32 items-center justify-center">
-          <span
-            className="absolute inset-0 rounded-full"
-            style={{background: "rgba(0, 230, 177, 0.12)"}}
-          />
-          <LogoMark size={96} />
-        </div>
-
-        <h1 className="font-outfit text-5xl font-black leading-tight text-foreground sm:text-6xl">
-          Bernapas lebih <span className="text-primary">cerdas</span>
-        </h1>
-        <p className="mt-3 max-w-xs text-base leading-relaxed text-slate">
-          Pantau kualitas udara di sekitarmu secara real-time, dengan
-          peringatan personal dan tips pencegahan untuk melindungi kesehatanmu.
+    <div className="sky relative flex flex-1 flex-col overflow-hidden" data-category={info.category}>
+      <div className="mx-auto w-full max-w-2xl px-5 pt-8 sm:px-6 xl:max-w-5xl xl:pr-112">
+        <p className="flex items-center gap-2 text-xl font-bold">
+          <LogoMark size={32} />
+          AtmoGuard
         </p>
+        <h1 className="mt-8 text-4xl font-bold leading-none sm:text-5xl">Bernapas lebih cerdas</h1>
 
-        {/* Feature cards */}
-        <div className="mt-8 w-full space-y-3 text-left sm:grid sm:grid-cols-3 sm:gap-3 sm:space-y-0">
-          {FEATURES.map(({ Icon, title, body, color, soft }) => (
-            <div
-              key={title}
-              className="glass flex items-start gap-3 rounded-2xl p-4"
-            >
-              <span
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
-                style={{backgroundColor: soft}}
-              >
-                <Icon className="h-5 w-5" style={{color}} />
-              </span>
-              <div>
-                <p className="font-outfit text-sm font-semibold text-foreground">
-                  {title}
-                </p>
-                <p className="mt-0.5 text-sm leading-relaxed text-slate">
-                  {body}
-                </p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+        <label htmlFor="coba-aqi" className="mt-6 block text-lg">
+          Geser untuk melihat arti angka kualitas udara
+        </label>
+        <input
+          id="coba-aqi"
+          type="range"
+          min={0}
+          max={300}
+          value={aqi}
+          onChange={(e) => setAqi(Number(e.target.value))}
+          aria-valuetext={`AQI ${aqi}, ${info.label}. ${info.headline}`}
+          className="sky-range mt-1 w-full focus-visible:outline-(--sky-ink)"
+        />
 
-      {/* CTA */}
-      <div className="relative mx-auto mt-8 w-full max-w-md">
-        <Button fullWidth onClick={onGetStarted}>
+        <p className="mt-4 flex items-end gap-3">
+          <span className="text-8xl font-bold leading-[0.8] tracking-tighter tabular-nums">{aqi}</span>
+          <span className="text-lg font-bold leading-tight">{info.label}</span>
+        </p>
+        {/* Tinggi tetap agar tombol tidak bergeser saat saran berganti */}
+        <p className="mt-5 min-h-[2lh] text-2xl font-bold leading-tight text-balance">{info.headline}</p>
+
+        <button
+          type="button"
+          onClick={onGetStarted}
+          className="mt-5 min-h-12 w-full rounded-2xl bg-(--sky-ink) px-12 text-lg font-bold text-(--sky) hover:underline focus-visible:outline-(--sky-ink) sm:w-auto"
+        >
           Mulai
-        </Button>
-        <div className="mt-4 flex items-center justify-center">
-          <Logo size={22} />
-        </div>
+        </button>
+        <Link
+          href="/tentang"
+          className="mt-2 flex min-h-11 w-fit items-center text-lg font-bold underline focus-visible:outline-(--sky-ink)"
+        >
+          Tentang AtmoGuard
+        </Link>
       </div>
+      <MegaMendung aqi={aqi} />
     </div>
   );
 }

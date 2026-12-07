@@ -1,4 +1,4 @@
-import express from "express";
+import express, { type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import type { TokenVerifier } from "./middleware/auth";
@@ -46,6 +46,12 @@ export function createApp(options: AppOptions = {}) {
 
   app.use((_req, res) => {
     sendError(res, 404, "NOT_FOUND", "Endpoint tidak ditemukan");
+  });
+
+  // Error dari route async (misalnya Supabase gagal) dijawab JSON, bukan halaman HTML dengan stack trace.
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    console.error(err);
+    sendError(res, 500, "INTERNAL", "Terjadi kesalahan di server");
   });
 
   return app;

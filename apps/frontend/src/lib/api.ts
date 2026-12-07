@@ -83,6 +83,8 @@ export async function api<N extends EndpointName>(
         method: def.method,
         headers,
         body: args.body === undefined ? undefined : JSON.stringify(args.body),
+        // Hanya GET: permintaan yang menyimpan data bisa saja sudah berhasil di server.
+        signal: def.method === "GET" ? AbortSignal.timeout(30_000) : undefined,
       },
     );
 
@@ -111,6 +113,7 @@ export function errorMessage(error: unknown): string {
     if (error.code === "RATE_LIMITED") return "Terlalu banyak permintaan. Coba lagi sebentar lagi.";
     return error.message;
   }
+  if (error instanceof DOMException && error.name === "TimeoutError") return "Server terlalu lama menjawab. Coba lagi.";
   if (error instanceof TypeError) return "Tidak bisa terhubung ke server. Periksa koneksi internetmu.";
   return "Terjadi kesalahan. Coba lagi.";
 }
