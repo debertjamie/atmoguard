@@ -22,7 +22,7 @@ const PREF_ROWS: { key: keyof NotificationPrefs; title: string; subtitle: string
 
 export function ProfilePage() {
   const router = useRouter();
-  const { signOut } = useSession();
+  const { signOut, user } = useSession();
   const signOutDialog = useRef<HTMLDialogElement>(null);
   const { locationId } = useActiveLocation();
   const profileReq = useApi("getProfile", {});
@@ -107,6 +107,18 @@ export function ProfilePage() {
           <ChevronRightIcon className="h-5 w-5 shrink-0 text-slate" aria-hidden="true" />
         </Link>
       </Section>
+
+      {user?.isAdmin && (
+        <Section title="Admin">
+          <Link href="/admin" className="flex items-center gap-3 py-3.5 hover:bg-foreground/5 active:bg-foreground/10">
+            <span className="flex-1">
+              <span className="block font-bold">Panel admin</span>
+              <span className="block text-slate">Cek laporan asap dan kelola tempat udara bersih</span>
+            </span>
+            <ChevronRightIcon className="h-5 w-5 shrink-0 text-slate" aria-hidden="true" />
+          </Link>
+        </Section>
+      )}
 
       {/* Preferensi notifikasi */}
       <Section title="Preferensi Notifikasi">

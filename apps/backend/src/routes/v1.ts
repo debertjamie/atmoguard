@@ -1,18 +1,16 @@
 import { verifyWebhook } from "@clerk/backend/webhooks";
 import { Router } from "express";
 import {
-  type AddFamilyMemberBody,
-  AddFamilyMemberBodySchema,
   AddFavoriteBodySchema,
+  type AdminSourcesResponse,
   AqiHistoryQuerySchema,
   type AqiHistoryResponse,
   type CreateCheckin,
   CreateCheckinSchema,
-  type CreateCitizenReportBody,
-  CreateCitizenReportBodySchema,
   CurrentAqiQuerySchema,
+  type DeletePushSubscriptionBody,
+  DeletePushSubscriptionBodySchema,
   type CurrentAqiResponse,
-  type FamilyListResponse,
   type FavoritesResponse,
   fixtures,
   type ForecastResponse,
@@ -27,14 +25,12 @@ import {
   type PlanResponse,
   type PushSubscriptionBody,
   PushSubscriptionBodySchema,
+  type PushPublicKeyResponse,
   type PushSubscriptionResponse,
   type RealtimeNegotiateResponse,
   RecommendationQuerySchema,
   type RecommendationResponse,
-  ReportsBboxQuerySchema,
-  type ReportsListResponse,
   type SchoolStatusResponse,
-  type SheltersResponse,
   type UpdateProfileBody,
   UpdateProfileBodySchema,
   type WeeklyReportResponse,
@@ -44,15 +40,22 @@ import {
   findNearestLocationRepo,
   getAqiHistoryRepo,
   getLatestReadingRepo,
+  listLocationsRepo,
   searchLocationsRepo,
 } from "../db/aqiRepo";
 import { ensureUserByClerkId } from "../db/userRepo";
+import {
+  getIngestedForecast,
+  getIngestionStatus,
+  ingestLocations,
+} from "../ingestion/openMeteo";
 import {
   type AuthenticatedRequest,
   createAuthMiddleware,
   requireRole,
   type TokenVerifier,
 } from "../middleware/auth";
+import { requireCronSecret } from "../middleware/cron";
 import { edgeCache } from "../middleware/edgeCache";
 import { authRateLimiter } from "../middleware/rateLimit";
 import {
@@ -62,6 +65,13 @@ import {
   validateQuery,
 } from "../middleware/validate";
 import { cache, cacheKeys } from "../services/cache";
+import {
+  deleteSubscription,
+  isPushConfigured,
+  runAirAlerts,
+  saveSubscription,
+  vapidPublicKey,
+} from "../services/pushService";
 import {
   createCheckin,
   getPersonalThreshold,
@@ -73,17 +83,6 @@ import {
   removeFavorite,
   updateProfile,
 } from "../services/meService";
-import {
-  addFamilyMember,
-  createCitizenReport,
-  createReportUploadUrl,
-  listFamilyMembers,
-  listNearbyShelters,
-  listVerifiedReports,
-  removeFamilyMember,
-} from "../services/sprint6Service";
-
-const pushSubscriptionsByUser = new Map<string, PushSubscriptionBody[]>();
 
 export function createV1Router(verifyToken?: TokenVerifier) {
   const router = Router();
@@ -187,7 +186,8 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       if (!location) {
         return sendError(res, 404, "NOT_FOUND", "Lokasi tidak ditemukan");
       }
-      const body: ForecastResponse = {
+      const ingestedForecast = getIngestedForecast(locationId);
+      const body: ForecastResponse = ingestedForecast ?? {
         ...fixtures.fixtureForecast,
         locationId,
       };
@@ -404,17 +404,52 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     authRateLimiter,
     requireAuth,
     validateBody(PushSubscriptionBodySchema),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const sub = res.locals.body as PushSubscriptionBody;
-      const existing = pushSubscriptionsByUser.get(req.user!.id) ?? [];
-      const deduped = existing.filter((item) => item.endpoint !== sub.endpoint);
-      pushSubscriptionsByUser.set(req.user!.id, [...deduped, sub]);
+      if (!(await findLocationByIdRepo(sub.locationId))) {
+        return sendError(res, 404, "NOT_FOUND", "Lokasi tidak ditemukan");
+      }
+      if (!(await saveSubscription(req.user!.id, sub))) {
+        return sendError(res, 500, "INTERNAL", "Gagal menyimpan langganan notifikasi");
+      }
       const body: PushSubscriptionResponse = {
         saved: true,
         endpoint: sub.endpoint,
       };
       return res.status(201).json(body);
     },
+  );
+
+  router.delete(
+    "/me/push-subscriptions",
+    authRateLimiter,
+    requireAuth,
+    validateBody(DeletePushSubscriptionBodySchema),
+    async (req: AuthenticatedRequest, res) => {
+      const { endpoint } = res.locals.body as DeletePushSubscriptionBody;
+      if (!(await deleteSubscription(req.user!.id, endpoint))) {
+        return sendError(res, 500, "INTERNAL", "Gagal menghapus langganan notifikasi");
+      }
+      return res.status(204).end();
+    },
+  );
+
+  router.get("/push/public-key", (_req, res) => {
+    const body: PushPublicKeyResponse = { publicKey: isPushConfigured() ? vapidPublicKey() : null };
+    res.json(body);
+  });
+
+  router.post("/internal/air-alerts", authRateLimiter, requireCronSecret, async (_req, res) => {
+    if (!isPushConfigured()) {
+      return sendError(res, 503, "UPSTREAM_UNAVAILABLE", "Web Push belum dikonfigurasi");
+    }
+    try {
+      return res.json(await runAirAlerts());
+    } catch (err) {
+      console.error("Pengecekan peringatan gagal", err);
+      return sendError(res, 500, "INTERNAL", "Pengecekan peringatan gagal");
+    }
+  },
   );
 
   router.get(
@@ -486,93 +521,43 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     }
   });
 
-  // --- Sprint 6 Optional: Citizen Reports (FR13), Family Mode (FR14), Shelters (FR15) ---
-
-  router.post(
-    "/reports/upload-url",
-    authRateLimiter,
-    requireAuth,
-    (req: AuthenticatedRequest, res) => {
-      return res.json(createReportUploadUrl(req.user!.id));
-    },
-  );
-
-  router.post(
-    "/reports",
-    authRateLimiter,
-    requireAuth,
-    validateBody(CreateCitizenReportBodySchema),
-    (_req: AuthenticatedRequest, res) => {
-      const input = res.locals.body as CreateCitizenReportBody;
-      return res.status(201).json(createCitizenReport(input));
-    },
-  );
+  // --- Admin Endpoints ---
 
   router.get(
-    "/reports",
-    edgeCache(120, 300),
-    validateQuery(ReportsBboxQuerySchema),
+    "/admin/sources",
+    authRateLimiter,
+    requireAuth,
+    requireRole("admin"),
     (_req, res) => {
-      const body: ReportsListResponse = { reports: listVerifiedReports() };
-      return res.json(body);
-    },
-  );
-
-  router.get(
-    "/me/family",
-    authRateLimiter,
-    requireAuth,
-    (req: AuthenticatedRequest, res) => {
-      const body: FamilyListResponse = {
-        members: listFamilyMembers(req.user!.id),
-      };
+      const body: AdminSourcesResponse = getIngestionStatus();
       return res.json(body);
     },
   );
 
   router.post(
-    "/me/family",
+    "/admin/ingest",
     authRateLimiter,
     requireAuth,
-    validateBody(AddFamilyMemberBodySchema),
-    (req: AuthenticatedRequest, res) => {
-      const input = res.locals.body as AddFamilyMemberBody;
-      return res.status(201).json(addFamilyMember(req.user!.id, input));
-    },
-  );
-
-  router.delete(
-    "/me/family/:id",
-    authRateLimiter,
-    requireAuth,
-    validateParams(IdParamSchema),
-    (req: AuthenticatedRequest, res) => {
-      const { id } = res.locals.params as { id: number };
-      const removed = removeFamilyMember(req.user!.id, id);
-      if (!removed) {
-        return sendError(
-          res,
-          404,
-          "NOT_FOUND",
-          "Anggota keluarga tidak ditemukan",
-        );
+    requireRole("admin"),
+    async (_req, res) => {
+      try {
+        return res.json(await ingestLocations(await listLocationsRepo()));
+      } catch (err) {
+        console.error("Ingestion gagal", err);
+        return sendError(res, 500, "INTERNAL", "Gagal mengambil data udara");
       }
-      return res.status(204).send();
     },
   );
 
-  router.get(
-    "/shelters",
-    edgeCache(300, 600),
-    validateQuery(CurrentAqiQuerySchema),
-    (_req, res) => {
-      const { lat, lon } = res.locals.query as { lat: number; lon: number };
-      const body: SheltersResponse = {
-        shelters: listNearbyShelters(lat, lon),
-      };
-      return res.json(body);
-    },
-  );
+  // Dipanggil setiap jam oleh .github/workflows/air-alerts.yml, sebelum /internal/air-alerts.
+  router.post("/internal/ingest", authRateLimiter, requireCronSecret, async (_req, res) => {
+    try {
+      return res.json(await ingestLocations(await listLocationsRepo()));
+    } catch (err) {
+      console.error("Ingestion gagal", err);
+      return sendError(res, 500, "INTERNAL", "Gagal mengambil data udara");
+    }
+  });
 
   return router;
 }

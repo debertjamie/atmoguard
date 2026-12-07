@@ -5,6 +5,7 @@ import { idID } from "@clerk/localizations/id-ID";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { ALERTS_KEY } from "./alerts";
 import { isMockApi, setTokenGetter } from "./api";
+import { disablePush } from "./push";
 import { mockCurrentUser, mockSignIn, mockSignOut } from "./mockApi";
 
 /** Tanpa publishable key Clerk, aplikasi memakai login tiruan. */
@@ -23,6 +24,8 @@ const localization = {
 interface SessionUser {
   displayName: string;
   email: string;
+  /** Hanya untuk menampilkan menu admin. Backend tetap memeriksa perannya. */
+  isAdmin?: boolean;
 }
 
 interface Session {
@@ -72,6 +75,7 @@ function ClerkSession({ children }: { children: ReactNode }) {
   const email = clerkUser?.primaryEmailAddress?.emailAddress ?? "";
   const displayName = clerkUser ? clerkUser.fullName || email.split("@")[0] || "Kamu" : "";
   const userId = clerkUser?.id;
+  const isAdmin = clerkUser?.publicMetadata.role === "admin";
 
   // `user` baru diisi setelah token siap, supaya permintaan pertama tidak terkena 401.
   useEffect(() => {
@@ -88,10 +92,11 @@ function ClerkSession({ children }: { children: ReactNode }) {
     else clearDeviceData();
     setTokenGetter(async () => (await clerk.session?.getToken()) ?? null);
     if (userId && isMockApi && mockCurrentUser()?.email !== email) mockSignIn(displayName, email, true);
-    setSession({ ready: true, user: userId ? { displayName, email } : null });
-  }, [isLoaded, clerk, userId, displayName, email]);
+    setSession({ ready: true, user: userId ? { displayName, email, isAdmin } : null });
+  }, [isLoaded, clerk, userId, displayName, email, isAdmin]);
 
   const signOut = useCallback(async () => {
+    await disablePush().catch(() => {}); // Perangkat ini tidak boleh terus menerima peringatan akun yang keluar.
     clearDeviceData();
     await clerk.signOut({ redirectUrl: "/masuk" });
   }, [clerk]);
@@ -114,21 +119,27 @@ function clearDeviceData() {
   if ("caches" in window) void caches.delete("atmoguard-data");
 }
 
+/** Di mode tiruan semua akun bisa membuka panel admin, supaya fiturnya bisa dicoba. */
+function withAdmin(user: SessionUser | null): SessionUser | null {
+  return user && { ...user, isAdmin: true };
+}
+
 function MockSession({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [user, setUser] = useState<SessionUser | null>(null);
 
   useEffect(() => {
-    setUser(mockCurrentUser());
+    setUser(withAdmin(mockCurrentUser()));
     setReady(true);
   }, []);
 
   const signIn = useCallback((displayName: string, email: string, isNewUser: boolean) => {
     mockSignIn(displayName, email, isNewUser);
-    setUser(mockCurrentUser());
+    setUser(withAdmin(mockCurrentUser()));
   }, []);
 
   const signOut = useCallback(async () => {
+    await disablePush().catch(() => {});
     clearDeviceData();
     mockSignOut();
     setUser(null);

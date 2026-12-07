@@ -286,89 +286,6 @@ export const HealthResponseSchema = z.object({
   timestamp: IsoDateTime,
   checks: z.object({ db: z.boolean(), cache: z.boolean() }).optional(),
 });
-
-// --- Sprint 6 Optional: Citizen Reports (FR13), Family Mode (FR14), Shelters (FR15) ---
-
-export const ReportUploadUrlResponseSchema = z.object({
-  uploadUrl: z.url(),
-  blobPath: z.string(),
-  expiresAt: IsoDateTime,
-});
-export type ReportUploadUrlResponse = z.infer<
-  typeof ReportUploadUrlResponseSchema
->;
-
-export const CreateCitizenReportBodySchema = z.object({
-  lat: Latitude,
-  lon: Longitude,
-  photoBlob: z.string().min(1),
-  smell: z.enum(["none", "smoke", "chemical"]).optional(),
-  visibility: z.enum(["clear", "hazy", "dense"]).optional(),
-});
-export type CreateCitizenReportBody = z.infer<
-  typeof CreateCitizenReportBodySchema
->;
-
-export const CitizenReportSchema = z.object({
-  id: z.number().int().positive(),
-  lat: z.number(),
-  lon: z.number(),
-  reportedAt: IsoDateTime,
-  photoBlob: z.string(),
-  smell: z.enum(["none", "smoke", "chemical"]).nullable(),
-  visibility: z.enum(["clear", "hazy", "dense"]).nullable(),
-  aiHazeScore: z.number().int().min(0).max(4).nullable(),
-  status: z.enum(["verified", "needs_review", "rejected"]),
-});
-export type CitizenReport = z.infer<typeof CitizenReportSchema>;
-
-export const ReportsBboxQuerySchema = z.object({
-  bbox: z.string().optional(),
-});
-
-export const ReportsListResponseSchema = z.object({
-  reports: z.array(CitizenReportSchema),
-});
-export type ReportsListResponse = z.infer<typeof ReportsListResponseSchema>;
-
-export const FamilyMemberSchema = z.object({
-  id: z.number().int().positive(),
-  memberName: z.string().min(1).max(80),
-  locationId: z.number().int().positive(),
-  sensitivity: HealthConditionSchema,
-  threshold: z.number().int().min(50).max(300),
-});
-export type FamilyMember = z.infer<typeof FamilyMemberSchema>;
-
-export const AddFamilyMemberBodySchema = z.object({
-  memberName: z.string().trim().min(1).max(80),
-  locationId: z.number().int().positive(),
-  sensitivity: HealthConditionSchema.default("elderly"),
-  threshold: z.number().int().min(50).max(300).default(100),
-});
-export type AddFamilyMemberBody = z.infer<typeof AddFamilyMemberBodySchema>;
-
-export const FamilyListResponseSchema = z.object({
-  members: z.array(FamilyMemberSchema),
-});
-export type FamilyListResponse = z.infer<typeof FamilyListResponseSchema>;
-
-export const CleanAirPlaceSchema = z.object({
-  id: z.number().int().positive(),
-  name: z.string(),
-  type: z.enum(["library", "clinic", "shelter", "mall", "public_building"]),
-  lat: z.number(),
-  lon: z.number(),
-  distanceKm: z.number().nonnegative(),
-  hours: z.string().nullable(),
-  activeDuringHaze: z.boolean(),
-});
-export type CleanAirPlace = z.infer<typeof CleanAirPlaceSchema>;
-
-export const SheltersResponseSchema = z.object({
-  shelters: z.array(CleanAirPlaceSchema),
-});
-export type SheltersResponse = z.infer<typeof SheltersResponseSchema>;
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
 
 // --- Route Param Helpers ---
@@ -491,8 +408,22 @@ export const PushSubscriptionBodySchema = z.object({
     p256dh: z.string().min(1),
     auth: z.string().min(1),
   }),
+  /** Kota yang dipantau dan batas peringatan, dikirim ulang saat berubah. */
+  locationId: z.number().int().positive(),
+  threshold: AlertThresholdSchema,
 });
 export type PushSubscriptionBody = z.infer<typeof PushSubscriptionBodySchema>;
+
+export const DeletePushSubscriptionBodySchema = z.object({
+  endpoint: z.url(),
+});
+export type DeletePushSubscriptionBody = z.infer<typeof DeletePushSubscriptionBodySchema>;
+
+/** `null` bila server belum punya kunci VAPID, jadi Web Push belum bisa dipakai. */
+export const PushPublicKeyResponseSchema = z.object({
+  publicKey: z.string().nullable(),
+});
+export type PushPublicKeyResponse = z.infer<typeof PushPublicKeyResponseSchema>;
 
 export const PushSubscriptionResponseSchema = z.object({
   saved: z.boolean(),
@@ -523,3 +454,110 @@ export const RealtimeNegotiateResponseSchema = z.object({
 export type RealtimeNegotiateResponse = z.infer<
   typeof RealtimeNegotiateResponseSchema
 >;
+
+// --- FR15: tempat udara bersih (bentuk sama dengan PR #53) ---
+
+export const CleanAirPlaceSchema = z.object({
+  id: z.number().int().positive(),
+  name: z.string(),
+  type: z.enum(["library", "clinic", "shelter", "mall", "public_building"]),
+  lat: z.number(),
+  lon: z.number(),
+  distanceKm: z.number().nonnegative(),
+  hours: z.string().nullable(),
+  activeDuringHaze: z.boolean(),
+});
+export type CleanAirPlace = z.infer<typeof CleanAirPlaceSchema>;
+
+export const SheltersResponseSchema = z.object({
+  shelters: z.array(CleanAirPlaceSchema),
+});
+export type SheltersResponse = z.infer<typeof SheltersResponseSchema>;
+
+// Dikelola admin. Bentuk yang sama tanpa jarak.
+export const ShelterSchema = CleanAirPlaceSchema.omit({ distanceKm: true });
+export type Shelter = z.infer<typeof ShelterSchema>;
+
+export const ShelterBodySchema = ShelterSchema.omit({ id: true }).extend({
+  name: z.string().trim().min(1).max(120),
+  hours: z.string().trim().max(60).nullable(),
+  lat: z.number().min(-90).max(90),
+  lon: z.number().min(-180).max(180),
+});
+export type ShelterBody = z.infer<typeof ShelterBodySchema>;
+
+export const AdminSheltersResponseSchema = z.object({
+  shelters: z.array(ShelterSchema),
+});
+
+// --- FR13: laporan asap dari warga (tanpa foto dulu), diperiksa admin sebelum tampil ---
+
+export const HazeLevelSchema = z.enum(["light", "moderate", "thick"]);
+export const VisibilitySchema = z.enum(["normal", "reduced", "very_low"]);
+export const ReportStatusSchema = z.enum(["pending", "verified", "rejected"]);
+
+export const CreateReportBodySchema = z.object({
+  lat: Latitude,
+  lon: Longitude,
+  haze: HazeLevelSchema,
+  visibility: VisibilitySchema,
+  burningSmell: z.boolean(),
+  note: z.string().trim().max(280).nullable(),
+  /** Mencegah laporan ganda saat pengguna menekan kirim lagi. */
+  idempotencyKey: z.string().min(1).max(64),
+});
+export type CreateReportBody = z.infer<typeof CreateReportBodySchema>;
+
+/** Laporan lengkap: hanya untuk pelapor dan admin, karena titiknya bisa berupa rumah pelapor. */
+export const CitizenReportSchema = CreateReportBodySchema.omit({
+  idempotencyKey: true,
+}).extend({
+  id: z.number().int().positive(),
+  reportedAt: IsoDateTime,
+  status: ReportStatusSchema,
+});
+export type CitizenReport = z.infer<typeof CitizenReportSchema>;
+
+/** Laporan terverifikasi untuk publik: tanpa titik persis dan tanpa catatan. */
+export const NearbyReportSchema = CitizenReportSchema.pick({
+  id: true,
+  reportedAt: true,
+  haze: true,
+  visibility: true,
+  burningSmell: true,
+}).extend({ distanceKm: z.number().nonnegative() });
+export type NearbyReport = z.infer<typeof NearbyReportSchema>;
+
+export const NearbyReportsResponseSchema = z.object({
+  reports: z.array(NearbyReportSchema),
+});
+
+export const AdminReportsQuerySchema = z.object({
+  status: ReportStatusSchema.default("pending"),
+});
+
+export const AdminReportsResponseSchema = z.object({
+  reports: z.array(CitizenReportSchema),
+});
+
+export const ReviewReportBodySchema = z.object({
+  status: z.enum(["verified", "rejected"]),
+});
+
+// --- Pengambilan data udara (ingestion) untuk panel admin ---
+
+export const IngestionRunSchema = z.object({
+  ranAt: IsoDateTime,
+  succeeded: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  errors: z.array(z.string()),
+});
+export type IngestionRun = z.infer<typeof IngestionRunSchema>;
+
+export const AdminSourcesResponseSchema = z.object({
+  source: z.literal("open-meteo"),
+  /** Jumlah kota yang bacaannya tersimpan di memori replika API yang menjawab. */
+  cachedLocations: z.number().int().nonnegative(),
+  lastRun: IngestionRunSchema.nullable(),
+});
+export type AdminSourcesResponse = z.infer<typeof AdminSourcesResponseSchema>;

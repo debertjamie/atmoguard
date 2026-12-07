@@ -13,4 +13,7 @@ param apiSecrets = {
   'supabase-url': readEnvironmentVariable('SUPABASE_URL', '')
   'supabase-service-role-key': readEnvironmentVariable('SUPABASE_SERVICE_ROLE_KEY', '')
   'wa-encryption-key': readEnvironmentVariable('WA_ENCRYPTION_KEY', '')
+  'vapid-public-key': readEnvironmentVariable('VAPID_PUBLIC_KEY', '')
+  'vapid-private-key': readEnvironmentVariable('VAPID_PRIVATE_KEY', '')
+  'cron-secret': readEnvironmentVariable('CRON_SECRET', '')
 }

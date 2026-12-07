@@ -2,14 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import {
+  AdminSourcesResponseSchema,
   ApiErrorSchema,
+  AqiReadingSchema,
   CheckinRecordSchema,
-  CitizenReportSchema,
   CurrentAqiResponseSchema,
-  FamilyListResponseSchema,
-  FamilyMemberSchema,
   FavoriteSchema,
   FavoritesResponseSchema,
+  fixtures,
   ForecastResponseSchema,
   HazeResponseSchema,
   HealthResponseSchema,
@@ -18,21 +18,26 @@ import {
   PlanResponseSchema,
   ProfileSchema,
   RecommendationResponseSchema,
-  ReportUploadUrlResponseSchema,
-  ReportsListResponseSchema,
   SchoolStatusResponseSchema,
-  SheltersResponseSchema,
 } from "@atmoguard/shared";
 import { createApp } from "./app";
+import {
+  getIngestedForecast,
+  getIngestedReading,
+  ingestLocation,
+  ingestLocations,
+  resetIngestionStoreForTest,
+} from "./ingestion/openMeteo";
 import { resetCheckinStoreForTest } from "./services/checkinService";
 import { resetMeStoreForTest } from "./services/meService";
-import { resetSprint6StoreForTest } from "./services/sprint6Service";
+import { resetPushStoreForTest, runAirAlerts, type StoredSubscription } from "./services/pushService";
 import { decryptPii, encryptPii } from "./utils/crypto";
 
 async function withServer(fn: (baseUrl: string) => Promise<void>) {
   resetMeStoreForTest();
   resetCheckinStoreForTest();
-  resetSprint6StoreForTest();
+  resetIngestionStoreForTest();
+  resetPushStoreForTest();
   const app = createApp({
     verifyToken: async (token) => {
       if (token === "valid-token") {
@@ -40,6 +45,9 @@ async function withServer(fn: (baseUrl: string) => Promise<void>) {
       }
       if (token === "school-admin-token") {
         return { id: "admin-1", email: "kepsek@example.com", role: "school_admin" };
+      }
+      if (token === "admin-token") {
+        return { id: "sys-admin", email: "admin@example.com", role: "admin" };
       }
       return null;
     },
@@ -273,6 +281,8 @@ test("Protected /me/push-subscriptions, /me/report, and /webhooks/clerk work as 
       body: JSON.stringify({
         endpoint: "https://fcm.googleapis.com/fcm/send/example-sub",
         keys: { p256dh: "key-p256dh", auth: "key-auth" },
+        locationId: 1,
+        threshold: "sensitive",
       }),
     });
     assert.equal(pushRes.status, 201);
@@ -320,81 +330,211 @@ test("encryptPii and decryptPii round-trip WhatsApp numbers securely", () => {
   assert.equal(decryptPii(encrypted), phone);
 });
 
-test("Sprint 6 endpoints (FR13 reports, FR14 family, FR15 shelters) work as expected", async () => {
+/** Jam UTC dalam format Open-Meteo (tanpa "Z"). */
+function omTime(ms: number) {
+  return new Date(ms).toISOString().slice(0, 16);
+}
+
+function openMeteoFetch(body: unknown): typeof fetch {
+  return async () =>
+    new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+}
+
+test("Open-Meteo ingestion populates live reading/forecast and admin endpoints enforce RBAC", async () => {
   await withServer(async (baseUrl) => {
-    const authHeaders = {
-      Authorization: "Bearer valid-token",
-      "Content-Type": "application/json",
+    const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+    const mockFetch = openMeteoFetch({
+      current: {
+        time: omTime(hour),
+        us_aqi: 88,
+        pm2_5: 29.4,
+        pm10: 55.0,
+        ozone: 41.0,
+        nitrogen_dioxide: 22.0,
+        sulphur_dioxide: 5.0,
+        carbon_monoxide: 450.0,
+      },
+      hourly: {
+        // Satu jam yang sudah lewat, jam ini, jam berikutnya, dan satu jam tanpa data.
+        time: [omTime(hour - 3_600_000), omTime(hour), omTime(hour + 3_600_000), omTime(hour + 7_200_000)],
+        us_aqi: [70, 88, 94, null],
+        pm2_5: [20, 29.4, 32.0, null],
+      },
+    });
+
+    const { reading, forecast } = await ingestLocation(fixtures.fixtureLocations[0]!, mockFetch);
+    assert.equal(AqiReadingSchema.safeParse(reading).success, true);
+    assert.equal(ForecastResponseSchema.safeParse(forecast).success, true);
+    assert.equal(reading.aqi, 88);
+    // Jam yang lewat dan jam tanpa data tidak masuk prakiraan per jam.
+    assert.deepEqual(forecast.hourly.map((h) => h.aqi), [88, 94]);
+
+    const locRes = await fetch(`${baseUrl}/api/v1/aqi/locations/1`);
+    assert.equal(locRes.status, 200);
+    const locJson = await locRes.json();
+    assert.equal(locJson.reading.aqi, 88);
+    assert.equal(locJson.reading.stale, false);
+
+    const forecastRes = await fetch(`${baseUrl}/api/v1/forecast/1`);
+    assert.equal(forecastRes.status, 200);
+    const forecastJson = await forecastRes.json();
+    assert.equal(forecastJson.hourly[1].aqi, 94);
+
+    const forbiddenAdmin = await fetch(`${baseUrl}/api/v1/admin/sources`, {
+      headers: { Authorization: "Bearer valid-token" },
+    });
+    assert.equal(forbiddenAdmin.status, 403);
+
+    const okAdmin = await fetch(`${baseUrl}/api/v1/admin/sources`, {
+      headers: { Authorization: "Bearer admin-token" },
+    });
+    assert.equal(okAdmin.status, 200);
+    const adminJson = await okAdmin.json();
+    assert.equal(AdminSourcesResponseSchema.safeParse(adminJson).success, true);
+    assert.equal(adminJson.cachedLocations, 1);
+  });
+});
+
+test("Ingestion refuses a missing AQI instead of saving it as 0", async () => {
+  resetIngestionStoreForTest();
+  const location = fixtures.fixtureLocations[1]!;
+  const summary = await ingestLocations(
+    [location],
+    openMeteoFetch({ current: { time: omTime(Date.now()), us_aqi: null, pm2_5: 12 } }),
+  );
+  assert.equal(summary.failed, 1);
+  assert.match(summary.errors[0]!, /us_aqi/);
+  assert.equal(getIngestedReading(location.id), null);
+});
+
+test("Ingested readings turn stale after 3 hours and daily forecast follows WIB days", async () => {
+  resetIngestionStoreForTest();
+  const location = fixtures.fixtureLocations[2]!;
+  // 16.00 UTC = 23.00 WIB, 17.00 UTC = 00.00 WIB hari berikutnya.
+  const { forecast } = await ingestLocation(
+    location,
+    openMeteoFetch({
+      current: { time: "2026-12-06T16:00", us_aqi: 50 },
+      hourly: { time: ["2026-12-06T16:00", "2026-12-06T17:00"], us_aqi: [50, 120] },
+    }),
+  );
+  assert.deepEqual(
+    forecast.daily.map((d) => [d.date, d.aqiMax]),
+    [["2026-12-06", 50], ["2026-12-07", 120]],
+  );
+  const observed = Date.parse("2026-12-06T16:00:00Z");
+  assert.equal(getIngestedReading(location.id, observed + 60 * 60_000)!.stale, false);
+  assert.equal(getIngestedReading(location.id, observed + 4 * 60 * 60_000)!.stale, true);
+  assert.equal(getIngestedForecast(location.id, observed + 4 * 60 * 60_000), null);
+});
+
+test("Internal ingest endpoint needs the cron secret", async () => {
+  await withServer(async (baseUrl) => {
+    const res = await fetch(`${baseUrl}/api/v1/internal/ingest`, { method: "POST" });
+    assert.equal(res.status, 503); // CRON_SECRET belum diisi
+  });
+});
+
+const PUSH_HEADERS = { Authorization: "Bearer valid-token", "Content-Type": "application/json" };
+
+async function subscribe(baseUrl: string, endpoint: string, threshold = "sensitive", locationId = 1) {
+  return fetch(`${baseUrl}/api/v1/me/push-subscriptions`, {
+    method: "POST",
+    headers: PUSH_HEADERS,
+    body: JSON.stringify({ endpoint, keys: { p256dh: "p", auth: "a" }, locationId, threshold }),
+  });
+}
+
+test("Push subscription rejects unknown locations and can be deleted", async () => {
+  await withServer(async (baseUrl) => {
+    assert.equal((await subscribe(baseUrl, "https://push.example/a", "sensitive", 9999)).status, 404);
+    assert.equal((await subscribe(baseUrl, "https://push.example/a")).status, 201);
+
+    const del = await fetch(`${baseUrl}/api/v1/me/push-subscriptions`, {
+      method: "DELETE",
+      headers: PUSH_HEADERS,
+      body: JSON.stringify({ endpoint: "https://push.example/a" }),
+    });
+    assert.equal(del.status, 204);
+    const result = await runAirAlerts(async () => {}, async () => {
+      throw new Error("should not read air without subscriptions");
+    });
+    assert.equal(result.subscriptions, 0);
+  });
+});
+
+test("Push public key and cron endpoint stay off until configured", async () => {
+  await withServer(async (baseUrl) => {
+    const key = await fetch(`${baseUrl}/api/v1/push/public-key`);
+    assert.deepEqual(await key.json(), { publicKey: null });
+
+    const run = await fetch(`${baseUrl}/api/v1/internal/air-alerts`, { method: "POST" });
+    assert.equal(run.status, 503);
+  });
+});
+
+test("Cron endpoint rejects a wrong secret", async () => {
+  process.env.VAPID_PUBLIC_KEY = "pub";
+  process.env.VAPID_PRIVATE_KEY = "priv";
+  process.env.CRON_SECRET = "right-secret";
+  try {
+    await withServer(async (baseUrl) => {
+      const run = await fetch(`${baseUrl}/api/v1/internal/air-alerts`, {
+        method: "POST",
+        headers: { "x-cron-secret": "wrong-secret" },
+      });
+      assert.equal(run.status, 401);
+    });
+  } finally {
+    delete process.env.VAPID_PUBLIC_KEY;
+    delete process.env.VAPID_PRIVATE_KEY;
+    delete process.env.CRON_SECRET;
+  }
+});
+
+test("runAirAlerts sends once per day and category, respects thresholds, and drops expired subscriptions", async () => {
+  await withServer(async (baseUrl) => {
+    await subscribe(baseUrl, "https://push.example/sensitive", "sensitive");
+    await subscribe(baseUrl, "https://push.example/unhealthy", "unhealthy");
+    await subscribe(baseUrl, "https://push.example/gone", "moderate");
+
+    const now = Date.parse("2026-12-07T05:00:00Z");
+    let aqi = 120; // sensitive
+    const read = async (locationId: number) => ({
+      location: { id: locationId, slug: "kota", name: "Kota Uji", province: "Uji", lat: 0, lon: 0 },
+      reading: {
+        locationId,
+        observedAt: new Date(now - 30 * 60_000).toISOString(),
+        aqi,
+        category: "sensitive" as const,
+        ispu: null,
+        ispuCategory: null,
+        dominantPollutant: "pm25" as const,
+        pollutants: { pm25: null, pm10: null, o3: null, no2: null, so2: null, co: null },
+        source: "open-meteo" as const,
+        stale: false,
+      },
+    });
+    const sent: { endpoint: string; payload: string }[] = [];
+    const send = async (sub: StoredSubscription, payload: string) => {
+      if (sub.endpoint.endsWith("/gone")) throw Object.assign(new Error("gone"), { statusCode: 410 });
+      sent.push({ endpoint: sub.endpoint, payload });
     };
 
-    const uploadRes = await fetch(`${baseUrl}/api/v1/reports/upload-url`, {
-      method: "POST",
-      headers: { Authorization: "Bearer valid-token" },
-    });
-    assert.equal(uploadRes.status, 200);
-    assert.equal(
-      ReportUploadUrlResponseSchema.safeParse(await uploadRes.json()).success,
-      true,
-    );
+    const first = await runAirAlerts(send, read, now);
+    assert.deepEqual(first, { subscriptions: 3, sent: 1, removed: 1, failed: 0 });
+    assert.equal(sent[0]!.endpoint, "https://push.example/sensitive");
+    assert.match(JSON.parse(sent[0]!.payload).title, /Kota Uji/);
 
-    const createReportRes = await fetch(`${baseUrl}/api/v1/reports`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({
-        lat: -2.21,
-        lon: 113.91,
-        photoBlob: "reports/user-123/1.jpg",
-        smell: "smoke",
-        visibility: "hazy",
-      }),
-    });
-    assert.equal(createReportRes.status, 201);
-    assert.equal(
-      CitizenReportSchema.safeParse(await createReportRes.json()).success,
-      true,
-    );
+    const again = await runAirAlerts(send, read, now + 60 * 60_000);
+    assert.equal(again.sent, 0);
 
-    const listReportsRes = await fetch(`${baseUrl}/api/v1/reports`);
-    assert.equal(listReportsRes.status, 200);
-    assert.equal(
-      ReportsListResponseSchema.safeParse(await listReportsRes.json()).success,
-      true,
-    );
+    aqi = 170; // unhealthy: both remaining subscriptions get a new alert
+    const worse = await runAirAlerts(send, read, now + 2 * 60 * 60_000);
+    assert.deepEqual(worse, { subscriptions: 2, sent: 2, removed: 0, failed: 0 });
 
-    const addFamRes = await fetch(`${baseUrl}/api/v1/me/family`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({
-        memberName: "Ibu",
-        locationId: 1,
-        sensitivity: "elderly",
-        threshold: 80,
-      }),
-    });
-    assert.equal(addFamRes.status, 201);
-    const famJson = await addFamRes.json();
-    assert.equal(FamilyMemberSchema.safeParse(famJson).success, true);
-
-    const listFamRes = await fetch(`${baseUrl}/api/v1/me/family`, {
-      headers: { Authorization: "Bearer valid-token" },
-    });
-    assert.equal(listFamRes.status, 200);
-    const listFamJson = await listFamRes.json();
-    assert.equal(FamilyListResponseSchema.safeParse(listFamJson).success, true);
-    assert.equal(listFamJson.members.length, 1);
-
-    const delFamRes = await fetch(`${baseUrl}/api/v1/me/family/${famJson.id}`, {
-      method: "DELETE",
-      headers: { Authorization: "Bearer valid-token" },
-    });
-    assert.equal(delFamRes.status, 204);
-
-    const sheltersRes = await fetch(
-      `${baseUrl}/api/v1/shelters?lat=-2.21&lon=113.91`,
-    );
-    assert.equal(sheltersRes.status, 200);
-    const sheltersJson = await sheltersRes.json();
-    assert.equal(SheltersResponseSchema.safeParse(sheltersJson).success, true);
-    assert.ok(sheltersJson.shelters.length >= 2);
+    // Data lebih dari 3 jam tidak memicu peringatan.
+    const old = await runAirAlerts(send, read, now + 24 * 60 * 60_000);
+    assert.equal(old.sent, 0);
   });
 });
