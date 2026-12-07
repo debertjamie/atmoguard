@@ -6,7 +6,6 @@ import {
   type Location,
   type PushSubscriptionBody,
 } from "@atmoguard/shared";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import webpush from "web-push";
 import { getSupabaseClient, isSupabaseConfigured } from "../config/supabase";
 import { findLocationByIdRepo, getLatestReadingRepo } from "../db/aqiRepo";
@@ -21,24 +20,11 @@ export interface StoredSubscription {
   lastAlertKey: string | null;
 }
 
-interface Row {
-  endpoint: string;
-  clerk_user_id: string;
-  p256dh: string;
-  auth: string;
-  location_id: number;
-  threshold: PushSubscriptionBody["threshold"];
-  last_alert_key: string | null;
-}
-
 /** Dipakai bila Supabase belum dikonfigurasi (pengembangan lokal dan tes). */
 const memory = new Map<string, StoredSubscription>();
 
-// shortcut: client tanpa tipe karena database.types.ts belum memuat push_subscriptions, generate ulang tipenya setelah migrasi 002 dijalankan.
-function db(): SupabaseClient | null {
-  return isSupabaseConfigured()
-    ? (getSupabaseClient() as unknown as SupabaseClient)
-    : null;
+function db() {
+  return isSupabaseConfigured() ? getSupabaseClient() : null;
 }
 
 const TABLE = "push_subscriptions";
@@ -103,13 +89,14 @@ async function listSubscriptions(): Promise<StoredSubscription[]> {
     .from(TABLE)
     .select("endpoint, clerk_user_id, p256dh, auth, location_id, threshold, last_alert_key");
   if (error || !data) throw new Error(`Gagal membaca langganan push: ${error?.message}`);
-  return (data as Row[]).map((r) => ({
+  return data.map((r) => ({
     endpoint: r.endpoint,
     clerkUserId: r.clerk_user_id,
     p256dh: r.p256dh,
     auth: r.auth,
     locationId: r.location_id,
-    threshold: r.threshold,
+    // Kolomnya TEXT, nilainya dijaga CHECK di migrasi 002.
+    threshold: r.threshold as PushSubscriptionBody["threshold"],
     lastAlertKey: r.last_alert_key,
   }));
 }
