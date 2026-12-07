@@ -2,6 +2,7 @@ import { verifyWebhook } from "@clerk/backend/webhooks";
 import { Router } from "express";
 import {
   AddFavoriteBodySchema,
+  type AdminSourcesResponse,
   AqiHistoryQuerySchema,
   type AqiHistoryResponse,
   type CreateCheckin,
@@ -39,6 +40,7 @@ import {
   findNearestLocationRepo,
   getAqiHistoryRepo,
   getLatestReadingRepo,
+  listLocationsRepo,
   searchLocationsRepo,
 } from "../db/aqiRepo";
 import { ensureUserByClerkId } from "../db/userRepo";
@@ -527,7 +529,8 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     requireAuth,
     requireRole("admin"),
     (_req, res) => {
-      return res.json(getIngestionStatus());
+      const body: AdminSourcesResponse = getIngestionStatus();
+      return res.json(body);
     },
   );
 
@@ -537,10 +540,24 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     requireAuth,
     requireRole("admin"),
     async (_req, res) => {
-      const summary = await ingestLocations();
-      return res.status(200).json(summary);
+      try {
+        return res.json(await ingestLocations(await listLocationsRepo()));
+      } catch (err) {
+        console.error("Ingestion gagal", err);
+        return sendError(res, 500, "INTERNAL", "Gagal mengambil data udara");
+      }
     },
   );
+
+  // Dipanggil setiap jam oleh .github/workflows/air-alerts.yml, sebelum /internal/air-alerts.
+  router.post("/internal/ingest", authRateLimiter, requireCronSecret, async (_req, res) => {
+    try {
+      return res.json(await ingestLocations(await listLocationsRepo()));
+    } catch (err) {
+      console.error("Ingestion gagal", err);
+      return sendError(res, 500, "INTERNAL", "Gagal mengambil data udara");
+    }
+  });
 
   return router;
 }

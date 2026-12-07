@@ -235,6 +235,18 @@ export const endpoints = {
     params: IdParam("id"),
     response: null, // 204 No Content
   },
+  adminSources: {
+    method: "GET",
+    path: "/api/v1/admin/sources",
+    auth: "required",
+    response: s.AdminSourcesResponseSchema,
+  },
+  adminIngest: {
+    method: "POST",
+    path: "/api/v1/admin/ingest",
+    auth: "required",
+    response: s.IngestionRunSchema,
+  },
 } as const satisfies Record<string, EndpointDef>;
 
 export type EndpointName = keyof typeof endpoints;

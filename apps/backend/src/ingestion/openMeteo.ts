@@ -3,7 +3,6 @@ import {
   calculateIspuFromPm25,
   categoryForAqi,
   categoryForIspu,
-  fixtures,
   type ForecastResponse,
   type Location,
   type PollutantKey,
@@ -36,6 +35,12 @@ export interface IngestionRunSummary {
   errors: string[];
 }
 
+/** Bacaan lebih tua dari ini ditandai `stale`, sama dengan aturan di db/aqiRepo.ts. */
+const STALE_MS = 3 * 60 * 60 * 1000;
+const FORECAST_DAYS = 7;
+const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+// Salinan di memori: dipakai bila Supabase belum dikonfigurasi, dan untuk prakiraan (belum disimpan ke tabel).
 const latestReadings = new Map<number, AqiReading>();
 const latestForecasts = new Map<number, ForecastResponse>();
 const historyBuffer = new Map<
@@ -43,7 +48,6 @@ const historyBuffer = new Map<
   Array<{ at: string; aqi: number; pm25: number | null }>
 >();
 let lastRunSummary: IngestionRunSummary | null = null;
-let schedulerTimer: NodeJS.Timeout | null = null;
 
 function pickDominantPollutant(
   pollutants: AqiReading["pollutants"],
@@ -57,13 +61,16 @@ function pickDominantPollutant(
   return "pm25";
 }
 
-function toIsoUtc(timeStr?: string): string {
-  if (!timeStr) return new Date().toISOString();
-  const normalized = timeStr.endsWith("Z") ? timeStr : `${timeStr}Z`;
-  const parsed = new Date(normalized);
-  return Number.isNaN(parsed.getTime())
-    ? new Date().toISOString()
-    : parsed.toISOString();
+/** Waktu Open-Meteo (timezone=UTC, tanpa "Z") ke ISO UTC. `null` bila tidak ada atau tidak valid. */
+function toIsoUtc(timeStr?: string): string | null {
+  if (!timeStr) return null;
+  const parsed = new Date(timeStr.endsWith("Z") ? timeStr : `${timeStr}Z`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
+/** "YYYY-MM-DD" menurut WIB, supaya satu hari prakiraan = 00.00 sampai 24.00 WIB. */
+function wibDate(iso: string): string {
+  return new Date(Date.parse(iso) + WIB_OFFSET_MS).toISOString().slice(0, 10);
 }
 
 export function buildOpenMeteoUrl(lat: number, lon: number): string {
@@ -73,10 +80,35 @@ export function buildOpenMeteoUrl(lat: number, lon: number): string {
     current:
       "us_aqi,pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone",
     hourly: "us_aqi,pm2_5",
-    forecast_days: "3",
+    forecast_days: String(FORECAST_DAYS),
     timezone: "UTC",
   });
   return `https://air-quality-api.open-meteo.com/v1/air-quality?${params.toString()}`;
+}
+
+/** Simpan ke air_quality_data, kecuali jam yang sama sudah tersimpan (cron bisa jalan dua kali). */
+async function saveReading(reading: AqiReading) {
+  if (!isSupabaseConfigured()) return;
+  const supabase = getSupabaseClient();
+  const { data: existing, error: readError } = await supabase
+    .from("air_quality_data")
+    .select("data_id")
+    .eq("location_id", reading.locationId)
+    .eq("timestamp", reading.observedAt)
+    .limit(1);
+  if (readError) throw new Error(`Gagal membaca air_quality_data: ${readError.message}`);
+  if (existing && existing.length > 0) return;
+
+  const { error } = await supabase.from("air_quality_data").insert({
+    location_id: reading.locationId,
+    aqi_value: reading.aqi,
+    pm25: reading.pollutants.pm25,
+    pm10: reading.pollutants.pm10,
+    o3: reading.pollutants.o3,
+    timestamp: reading.observedAt,
+  });
+  // supabase-js tidak melempar error, jadi harus dicek di sini.
+  if (error) throw new Error(`Gagal menyimpan bacaan: ${error.message}`);
 }
 
 export async function ingestLocation(
@@ -91,10 +123,15 @@ export async function ingestLocation(
 
   const payload = (await res.json()) as OpenMeteoAirQualityPayload;
   const cur = payload.current ?? {};
-  const pm25 = cur.pm2_5 ?? null;
-  const aqi = Math.max(0, Math.round(cur.us_aqi ?? 0));
-  const ispu = pm25 !== null ? calculateIspuFromPm25(pm25) : null;
   const observedAt = toIsoUtc(cur.time);
+  // Tanpa AQI atau waktu, jangan simpan apa pun: AQI 0 akan terbaca "Baik" padahal datanya tidak ada.
+  if (cur.us_aqi == null || observedAt === null) {
+    throw new Error(`Open-Meteo tidak mengirim us_aqi atau waktu untuk ${location.name}`);
+  }
+
+  const pm25 = cur.pm2_5 ?? null;
+  const aqi = Math.max(0, Math.round(cur.us_aqi));
+  const ispu = pm25 !== null ? calculateIspuFromPm25(pm25) : null;
 
   const pollutants: AqiReading["pollutants"] = {
     pm25,
@@ -115,33 +152,34 @@ export async function ingestLocation(
     dominantPollutant: pickDominantPollutant(pollutants),
     pollutants,
     source: "open-meteo",
-    stale: false,
+    stale: false, // Dihitung ulang saat dibaca, lihat getIngestedReading.
   };
 
   const times = payload.hourly?.time ?? [];
   const hourlyAqis = payload.hourly?.us_aqi ?? [];
-  const hourlyPm25 = payload.hourly?.pm2_5 ?? [];
 
   const hourly: ForecastResponse["hourly"] = [];
-  const dailyMaxMap = new Map<string, number>();
+  const dailyMax = new Map<string, number>();
 
-  for (let i = 0; i < times.length && hourly.length < 72; i++) {
+  for (let i = 0; i < times.length; i++) {
     const at = toIsoUtc(times[i]);
-    const hAqi = Math.max(0, Math.round(hourlyAqis[i] ?? aqi));
-    hourly.push({ at, aqi: hAqi, category: categoryForAqi(hAqi) });
+    const value = hourlyAqis[i];
+    if (at === null || value == null) continue; // Jam tanpa data dilewati, bukan diisi tebakan.
+    const hAqi = Math.max(0, Math.round(value));
 
-    const dateKey = at.slice(0, 10);
-    const prevMax = dailyMaxMap.get(dateKey) ?? 0;
-    if (hAqi > prevMax) dailyMaxMap.set(dateKey, hAqi);
+    const day = wibDate(at);
+    if (hAqi > (dailyMax.get(day) ?? -1)) dailyMax.set(day, hAqi);
+
+    // Jam yang sudah lewat tidak masuk prakiraan per jam.
+    if (at >= observedAt && hourly.length < 72) {
+      hourly.push({ at, aqi: hAqi, category: categoryForAqi(hAqi) });
+    }
   }
 
-  const daily: ForecastResponse["daily"] = Array.from(dailyMaxMap.entries())
-    .slice(0, 7)
-    .map(([date, aqiMax]) => ({
-      date,
-      aqiMax,
-      category: categoryForAqi(aqiMax),
-    }));
+  const daily: ForecastResponse["daily"] = [...dailyMax.entries()]
+    .filter(([date]) => date >= wibDate(observedAt))
+    .slice(0, FORECAST_DAYS)
+    .map(([date, aqiMax]) => ({ date, aqiMax, category: categoryForAqi(aqiMax) }));
 
   const forecast: ForecastResponse = {
     locationId: location.id,
@@ -156,32 +194,18 @@ export async function ingestLocation(
 
   const hist = historyBuffer.get(location.id) ?? [];
   const deduped = hist.filter((p) => p.at !== observedAt);
-  deduped.push({ at: observedAt, aqi, pm25: hourlyPm25[0] ?? pm25 });
+  deduped.push({ at: observedAt, aqi, pm25 });
   historyBuffer.set(location.id, deduped.slice(-168));
 
   cache.del(cacheKeys.aqiLatest(location.id));
   cache.del(cacheKeys.aqiForecast(location.id));
 
-  if (isSupabaseConfigured()) {
-    try {
-      await getSupabaseClient().from("air_quality_data").insert({
-        location_id: location.id,
-        aqi_value: reading.aqi,
-        pm25: reading.pollutants.pm25,
-        pm10: reading.pollutants.pm10,
-        o3: reading.pollutants.o3,
-        timestamp: reading.observedAt,
-      });
-    } catch (err) {
-      console.warn("[ingestion] Supabase insert skipped:", (err as Error).message);
-    }
-  }
-
+  await saveReading(reading);
   return { reading, forecast };
 }
 
 export async function ingestLocations(
-  locations: Location[] = fixtures.fixtureLocations,
+  locations: Location[],
   fetchFn: typeof fetch = fetch,
 ): Promise<IngestionRunSummary> {
   let succeeded = 0;
@@ -204,30 +228,27 @@ export async function ingestLocations(
     failed,
     errors,
   };
+  if (failed > 0) console.warn("[ingestion] gagal:", errors.join(" | "));
   return lastRunSummary;
 }
 
-export function startIngestionScheduler(intervalMs = 60 * 60_000): void {
-  if (schedulerTimer) return;
-  void ingestLocations().catch((err) => {
-    console.warn("[ingestion] initial run failed:", (err as Error).message);
-  });
-  schedulerTimer = setInterval(() => {
-    void ingestLocations().catch((err) => {
-      console.warn("[ingestion] scheduled run failed:", (err as Error).message);
-    });
-  }, intervalMs);
-  schedulerTimer.unref();
+export function getIngestedReading(
+  locationId: number,
+  now = Date.now(),
+): AqiReading | null {
+  const reading = latestReadings.get(locationId);
+  if (!reading) return null;
+  return { ...reading, stale: now - Date.parse(reading.observedAt) > STALE_MS };
 }
 
-export function getIngestedReading(locationId: number): AqiReading | null {
-  return latestReadings.get(locationId) ?? null;
-}
-
+/** Prakiraan di memori, `null` bila belum ada atau sudah lebih tua dari batas `stale`. */
 export function getIngestedForecast(
   locationId: number,
+  now = Date.now(),
 ): ForecastResponse | null {
-  return latestForecasts.get(locationId) ?? null;
+  const forecast = latestForecasts.get(locationId);
+  if (!forecast || now - Date.parse(forecast.issuedAt) > STALE_MS) return null;
+  return forecast;
 }
 
 export function getIngestedHistory(
@@ -236,11 +257,12 @@ export function getIngestedHistory(
 ): Array<{ at: string; aqi: number; pm25: number | null }> | null {
   const hist = historyBuffer.get(locationId);
   if (!hist || hist.length === 0) return null;
-  return hist.slice(-hours);
+  const since = new Date(Date.now() - hours * 3600 * 1000).toISOString();
+  return hist.filter((p) => p.at >= since);
 }
 
 export function getIngestionStatus(): {
-  source: string;
+  source: "open-meteo";
   cachedLocations: number;
   lastRun: IngestionRunSummary | null;
 } {
