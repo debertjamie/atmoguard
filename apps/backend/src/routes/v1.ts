@@ -39,13 +39,13 @@ import {
   findLocationByIdRepo,
   findNearestLocationRepo,
   getAqiHistoryRepo,
+  getForecastRepo,
   getLatestReadingRepo,
   listLocationsRepo,
   searchLocationsRepo,
 } from "../db/aqiRepo";
 import { ensureUserByClerkId } from "../db/userRepo";
 import {
-  getIngestedForecast,
   getIngestionStatus,
   ingestLocations,
 } from "../ingestion/openMeteo";
@@ -186,13 +186,13 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       if (!location) {
         return sendError(res, 404, "NOT_FOUND", "Lokasi tidak ditemukan");
       }
-      const ingestedForecast = getIngestedForecast(locationId);
-      const body: ForecastResponse = ingestedForecast ?? {
-        ...fixtures.fixtureForecast,
-        locationId,
-      };
-      cache.set(cacheKeys.aqiForecast(locationId), body, 3600);
-      return res.json(body);
+      const forecast = await getForecastRepo(locationId);
+      if (!forecast) {
+        // Data contoh tidak di-cache, supaya prakiraan asli langsung tampil setelah ingest berikutnya.
+        return res.json({ ...fixtures.fixtureForecast, locationId } satisfies ForecastResponse);
+      }
+      cache.set(cacheKeys.aqiForecast(locationId), forecast, 3600);
+      return res.json(forecast);
     },
   );
 
