@@ -23,3 +23,11 @@ export function createRateLimiter(
 
 export const apiRateLimiter = createRateLimiter();
 export const authRateLimiter = createRateLimiter(60_000, 60);
+
+/** Semua tes memakai alamat lokal yang sama, jadi hitungannya direset per server tes. */
+export function resetRateLimitsForTest(): void {
+  for (const ip of ["::1", "127.0.0.1", "::ffff:127.0.0.1"]) {
+    void apiRateLimiter.resetKey(ip);
+    void authRateLimiter.resetKey(ip);
+  }
+}

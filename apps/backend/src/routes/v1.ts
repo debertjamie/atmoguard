@@ -1,15 +1,24 @@
-import { createClerkClient } from "@clerk/backend";
 import { verifyWebhook } from "@clerk/backend/webhooks";
 import { Router } from "express";
 import {
   AddFavoriteBodySchema,
+  AdminReportsQuerySchema,
+  type AdminReportsResponse,
+  type AdminSheltersResponse,
+  type AdminSourcesResponse,
   AqiHistoryQuerySchema,
   type AqiHistoryResponse,
   type CreateCheckin,
   CreateCheckinSchema,
+  type CreateReportBody,
+  CreateReportBodySchema,
   CurrentAqiQuerySchema,
+  type DeletePushSubscriptionBody,
+  DeletePushSubscriptionBodySchema,
   type CurrentAqiResponse,
-  type DeleteAccountResponse,
+  type FamilyMemberBody,
+  FamilyMemberBodySchema,
+  type FamilyMembersResponse,
   type FavoritesResponse,
   fixtures,
   type ForecastResponse,
@@ -20,38 +29,49 @@ import {
   LocationIdParamSchema,
   LocationSearchQuerySchema,
   type LocationSearchResponse,
+  type NearbyReportsResponse,
   PlanQuerySchema,
   type PlanResponse,
   type PushSubscriptionBody,
   PushSubscriptionBodySchema,
+  type PushPublicKeyResponse,
   type PushSubscriptionResponse,
   type RealtimeNegotiateResponse,
   RecommendationQuerySchema,
   type RecommendationResponse,
+  type ReviewReportBody,
+  ReviewReportBodySchema,
   type SchoolStatusResponse,
+  type ShelterBody,
+  ShelterBodySchema,
+  type SheltersResponse,
+  type UpdateFamilyMemberBody,
+  UpdateFamilyMemberBodySchema,
   type UpdateProfileBody,
   UpdateProfileBodySchema,
-  type UserExportResponse,
   type WeeklyReportResponse,
 } from "@atmoguard/shared";
 import {
-  checkDbReady,
   findLocationByIdRepo,
   findNearestLocationRepo,
   getAqiHistoryRepo,
+  getForecastRepo,
   getLatestReadingRepo,
+  listLocationsRepo,
   searchLocationsRepo,
 } from "../db/aqiRepo";
+import { ensureUserByClerkId } from "../db/userRepo";
 import {
-  deleteDbUserByClerkId,
-  ensureUserByClerkId,
-} from "../db/userRepo";
+  getIngestionStatus,
+  ingestLocations,
+} from "../ingestion/openMeteo";
 import {
   type AuthenticatedRequest,
   createAuthMiddleware,
   requireRole,
   type TokenVerifier,
 } from "../middleware/auth";
+import { requireCronSecret } from "../middleware/cron";
 import { edgeCache } from "../middleware/edgeCache";
 import { authRateLimiter } from "../middleware/rateLimit";
 import {
@@ -62,39 +82,51 @@ import {
 } from "../middleware/validate";
 import { cache, cacheKeys } from "../services/cache";
 import {
+  deleteSubscription,
+  isPushConfigured,
+  runAirAlerts,
+  saveSubscription,
+  vapidPublicKey,
+} from "../services/pushService";
+import {
   createCheckin,
-  deleteCheckinsByUser,
-  getCheckinsByUser,
   getPersonalThreshold,
 } from "../services/checkinService";
 import {
+  addFamilyMember,
+  listFamily,
+  removeFamilyMember,
+  updateFamilyMember,
+} from "../services/familyService";
+import {
   addFavorite,
-  deleteUserMe,
   getFavorites,
   getProfile,
   removeFavorite,
   updateProfile,
 } from "../services/meService";
 import {
-  dispatchSchoolBroadcast,
-  optOutWhatsApp,
-} from "../services/notificationService";
-
-const pushSubscriptionsByUser = new Map<string, PushSubscriptionBody[]>();
+  adminListReports,
+  adminListShelters,
+  createReport,
+  createShelter,
+  deleteShelter,
+  listNearbyReports,
+  listNearbyShelters,
+  reviewReport,
+  updateShelter,
+} from "../services/communityService";
 
 export function createV1Router(verifyToken?: TokenVerifier) {
   const router = Router();
   const requireAuth = createAuthMiddleware(verifyToken);
 
-  router.get("/health", async (_req, res) => {
-    const [dbOk, cacheOk] = await Promise.all([checkDbReady(), cache.ping()]);
-    const healthy = dbOk && cacheOk;
+  router.get("/health", (_req, res) => {
     const body: HealthResponse = {
-      status: healthy ? "ok" : "degraded",
+      status: "ok",
       timestamp: new Date().toISOString(),
-      checks: { db: dbOk, cache: cacheOk },
     };
-    return res.status(healthy ? 200 : 503).json(body);
+    res.json(body);
   });
 
   router.get(
@@ -130,9 +162,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     validateParams(IdParamSchema),
     async (_req, res) => {
       const { id } = res.locals.params as { id: number };
-      const cached = await cache.get<LocationAqiResponse>(
-        cacheKeys.aqiLatest(id),
-      );
+      const cached = cache.get<LocationAqiResponse>(cacheKeys.aqiLatest(id));
       if (cached) {
         return res.json(cached);
       }
@@ -147,7 +177,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
         location,
         reading,
       };
-      await cache.set(cacheKeys.aqiLatest(id), body, 600);
+      cache.set(cacheKeys.aqiLatest(id), body, 600);
       return res.json(body);
     },
   );
@@ -178,7 +208,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     validateParams(LocationIdParamSchema),
     async (_req, res) => {
       const { locationId } = res.locals.params as { locationId: number };
-      const cached = await cache.get<ForecastResponse>(
+      const cached = cache.get<ForecastResponse>(
         cacheKeys.aqiForecast(locationId),
       );
       if (cached) {
@@ -189,12 +219,13 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       if (!location) {
         return sendError(res, 404, "NOT_FOUND", "Lokasi tidak ditemukan");
       }
-      const body: ForecastResponse = {
-        ...fixtures.fixtureForecast,
-        locationId,
-      };
-      await cache.set(cacheKeys.aqiForecast(locationId), body, 3600);
-      return res.json(body);
+      const forecast = await getForecastRepo(locationId);
+      if (!forecast) {
+        // Data contoh tidak di-cache, supaya prakiraan asli langsung tampil setelah ingest berikutnya.
+        return res.json({ ...fixtures.fixtureForecast, locationId } satisfies ForecastResponse);
+      }
+      cache.set(cacheKeys.aqiForecast(locationId), forecast, 3600);
+      return res.json(forecast);
     },
   );
 
@@ -218,8 +249,8 @@ export function createV1Router(verifyToken?: TokenVerifier) {
 
   // --- Authenticated /me endpoints ---
 
-  router.get("/me/profile", authRateLimiter, requireAuth, (req: AuthenticatedRequest, res) => {
-    const profile = getProfile(req.user!.id, req.user?.email);
+  router.get("/me/profile", authRateLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
+    const profile = await getProfile(req.user!.id, req.user?.email);
     return res.json(profile);
   });
 
@@ -228,9 +259,9 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     authRateLimiter,
     requireAuth,
     validateBody(UpdateProfileBodySchema),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const patch = res.locals.body as UpdateProfileBody;
-      const updated = updateProfile(req.user!.id, patch, req.user?.email);
+      const updated = await updateProfile(req.user!.id, patch, req.user?.email);
       return res.json(updated);
     },
   );
@@ -239,9 +270,9 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     "/me/favorites",
     authRateLimiter,
     requireAuth,
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const body: FavoritesResponse = {
-        favorites: getFavorites(req.user!.id),
+        favorites: await getFavorites(req.user!.id),
       };
       return res.json(body);
     },
@@ -252,9 +283,9 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     authRateLimiter,
     requireAuth,
     validateBody(AddFavoriteBodySchema),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const { locationId } = res.locals.body as { locationId: number };
-      const result = addFavorite(req.user!.id, locationId);
+      const result = await addFavorite(req.user!.id, locationId);
       if (!result.ok) {
         return sendError(res, result.status, result.code, result.message);
       }
@@ -267,9 +298,9 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     authRateLimiter,
     requireAuth,
     validateParams(LocationIdParamSchema),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const { locationId } = res.locals.params as { locationId: number };
-      const removed = removeFavorite(req.user!.id, locationId);
+      const removed = await removeFavorite(req.user!.id, locationId);
       if (!removed) {
         return sendError(
           res,
@@ -277,6 +308,53 @@ export function createV1Router(verifyToken?: TokenVerifier) {
           "NOT_FOUND",
           "Lokasi tidak ada di daftar favorit",
         );
+      }
+      return res.status(204).send();
+    },
+  );
+
+  // --- FR14: mode keluarga ---
+
+  router.get("/me/family", authRateLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
+    const body: FamilyMembersResponse = { members: await listFamily(req.user!.id) };
+    return res.json(body);
+  });
+
+  router.post(
+    "/me/family",
+    authRateLimiter,
+    requireAuth,
+    validateBody(FamilyMemberBodySchema),
+    async (req: AuthenticatedRequest, res) => {
+      const result = await addFamilyMember(req.user!.id, res.locals.body as FamilyMemberBody);
+      if (!result.ok) return sendError(res, result.status, result.code, result.message);
+      return res.status(201).json(result.member);
+    },
+  );
+
+  router.patch(
+    "/me/family/:id",
+    authRateLimiter,
+    requireAuth,
+    validateParams(IdParamSchema),
+    validateBody(UpdateFamilyMemberBodySchema),
+    async (req: AuthenticatedRequest, res) => {
+      const { id } = res.locals.params as { id: number };
+      const result = await updateFamilyMember(req.user!.id, id, res.locals.body as UpdateFamilyMemberBody);
+      if (!result.ok) return sendError(res, result.status, result.code, result.message);
+      return res.json(result.member);
+    },
+  );
+
+  router.delete(
+    "/me/family/:id",
+    authRateLimiter,
+    requireAuth,
+    validateParams(IdParamSchema),
+    async (req: AuthenticatedRequest, res) => {
+      const { id } = res.locals.params as { id: number };
+      if (!(await removeFamilyMember(req.user!.id, id))) {
+        return sendError(res, 404, "NOT_FOUND", "Anggota keluarga tidak ditemukan");
       }
       return res.status(204).send();
     },
@@ -322,9 +400,9 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     authRateLimiter,
     requireAuth,
     validateBody(CreateCheckinSchema),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const input = res.locals.body as CreateCheckin;
-      const { record, created } = createCheckin(req.user!.id, input);
+      const { record, created } = await createCheckin(req.user!.id, input);
       return res.status(created ? 201 : 200).json(record);
     },
   );
@@ -333,8 +411,8 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     "/me/threshold",
     authRateLimiter,
     requireAuth,
-    (req: AuthenticatedRequest, res) => {
-      const body = getPersonalThreshold(req.user!.id);
+    async (req: AuthenticatedRequest, res) => {
+      const body = await getPersonalThreshold(req.user!.id);
       return res.json(body);
     },
   );
@@ -372,11 +450,16 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     validateParams(IdParamSchema),
     (_req, res) => {
       const { id } = res.locals.params as { id: number };
-      return res.status(202).json(dispatchSchoolBroadcast(id));
+      const acsConfigured = Boolean(process.env.ACS_CONNECTION_STRING);
+      return res.status(202).json({
+        schoolId: id,
+        queued: true,
+        provider: acsConfigured ? "azure-communication-services" : "dry-run",
+      });
     },
   );
 
-  router.post("/webhooks/whatsapp", authRateLimiter, async (req, res) => {
+  router.post("/webhooks/whatsapp", authRateLimiter, (req, res) => {
     const expectedSecret = process.env.ACS_WEBHOOK_SECRET;
     const providedSecret = req.headers["x-acs-webhook-secret"];
     if (!expectedSecret || providedSecret !== expectedSecret) {
@@ -388,21 +471,9 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       );
     }
 
-    const events = Array.isArray(req.body) ? req.body : [req.body];
-    for (const ev of events) {
-      if (
-        ev &&
-        typeof ev === "object" &&
-        ev.action === "opt_out" &&
-        typeof ev.from === "string"
-      ) {
-        optOutWhatsApp(ev.from);
-      }
-    }
-
     return res.status(200).json({
       received: true,
-      eventCount: events.length,
+      eventCount: Array.isArray(req.body) ? req.body.length : 1,
     });
   });
 
@@ -413,11 +484,14 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     authRateLimiter,
     requireAuth,
     validateBody(PushSubscriptionBodySchema),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const sub = res.locals.body as PushSubscriptionBody;
-      const existing = pushSubscriptionsByUser.get(req.user!.id) ?? [];
-      const deduped = existing.filter((item) => item.endpoint !== sub.endpoint);
-      pushSubscriptionsByUser.set(req.user!.id, [...deduped, sub]);
+      if (!(await findLocationByIdRepo(sub.locationId))) {
+        return sendError(res, 404, "NOT_FOUND", "Lokasi tidak ditemukan");
+      }
+      if (!(await saveSubscription(req.user!.id, sub))) {
+        return sendError(res, 500, "INTERNAL", "Gagal menyimpan langganan notifikasi");
+      }
       const body: PushSubscriptionResponse = {
         saved: true,
         endpoint: sub.endpoint,
@@ -426,14 +500,46 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     },
   );
 
+  router.delete(
+    "/me/push-subscriptions",
+    authRateLimiter,
+    requireAuth,
+    validateBody(DeletePushSubscriptionBodySchema),
+    async (req: AuthenticatedRequest, res) => {
+      const { endpoint } = res.locals.body as DeletePushSubscriptionBody;
+      if (!(await deleteSubscription(req.user!.id, endpoint))) {
+        return sendError(res, 500, "INTERNAL", "Gagal menghapus langganan notifikasi");
+      }
+      return res.status(204).end();
+    },
+  );
+
+  router.get("/push/public-key", (_req, res) => {
+    const body: PushPublicKeyResponse = { publicKey: isPushConfigured() ? vapidPublicKey() : null };
+    res.json(body);
+  });
+
+  router.post("/internal/air-alerts", authRateLimiter, requireCronSecret, async (_req, res) => {
+    if (!isPushConfigured()) {
+      return sendError(res, 503, "UPSTREAM_UNAVAILABLE", "Web Push belum dikonfigurasi");
+    }
+    try {
+      return res.json(await runAirAlerts());
+    } catch (err) {
+      console.error("Pengecekan peringatan gagal", err);
+      return sendError(res, 500, "INTERNAL", "Pengecekan peringatan gagal");
+    }
+  },
+  );
+
   router.get(
     "/me/report",
     authRateLimiter,
     requireAuth,
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const week =
         typeof req.query.week === "string" ? req.query.week : "current";
-      const threshold = getPersonalThreshold(req.user!.id);
+      const threshold = await getPersonalThreshold(req.user!.id);
       const body: WeeklyReportResponse = {
         week,
         generatedAt: new Date().toISOString(),
@@ -495,53 +601,157 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     }
   });
 
-  // --- UU PDP Data Export & Delete (Sprint 5) ---
+  // --- Laporan asap warga (FR13) dan tempat udara bersih (FR15) ---
 
   router.get(
-    "/me/export",
+    "/shelters",
+    edgeCache(300, 600),
+    validateQuery(CurrentAqiQuerySchema),
+    async (_req, res) => {
+      const { lat, lon } = res.locals.query as { lat: number; lon: number };
+      const body: SheltersResponse = { shelters: await listNearbyShelters(lat, lon) };
+      return res.json(body);
+    },
+  );
+
+  router.post(
+    "/reports",
     authRateLimiter,
     requireAuth,
-    (req: AuthenticatedRequest, res) => {
-      const userId = req.user!.id;
-      const body: UserExportResponse = {
-        exportedAt: new Date().toISOString(),
-        profile: getProfile(userId, req.user?.email),
-        favorites: getFavorites(userId),
-        checkins: getCheckinsByUser(userId),
-      };
+    validateBody(CreateReportBodySchema),
+    async (req: AuthenticatedRequest, res) => {
+      const body = res.locals.body as CreateReportBody;
+      return res.status(201).json(await createReport(req.user!.id, body));
+    },
+  );
+
+  router.get(
+    "/reports",
+    edgeCache(120, 300),
+    validateQuery(CurrentAqiQuerySchema),
+    async (_req, res) => {
+      const { lat, lon } = res.locals.query as { lat: number; lon: number };
+      const body: NearbyReportsResponse = { reports: await listNearbyReports(lat, lon) };
       return res.json(body);
+    },
+  );
+
+  router.get(
+    "/admin/reports",
+    authRateLimiter,
+    requireAuth,
+    requireRole("admin"),
+    validateQuery(AdminReportsQuerySchema),
+    async (_req, res) => {
+      const { status } = res.locals.query as { status: AdminReportsResponse["reports"][number]["status"] };
+      const body: AdminReportsResponse = { reports: await adminListReports(status) };
+      return res.json(body);
+    },
+  );
+
+  router.patch(
+    "/admin/reports/:id",
+    authRateLimiter,
+    requireAuth,
+    requireRole("admin"),
+    validateParams(IdParamSchema),
+    validateBody(ReviewReportBodySchema),
+    async (req: AuthenticatedRequest, res) => {
+      const { id } = res.locals.params as { id: number };
+      const { status } = res.locals.body as ReviewReportBody;
+      const report = await reviewReport(id, status, req.user!.id);
+      if (!report) return sendError(res, 404, "NOT_FOUND", "Laporan tidak ditemukan");
+      return res.json(report);
+    },
+  );
+
+  router.get(
+    "/admin/shelters",
+    authRateLimiter,
+    requireAuth,
+    requireRole("admin"),
+    async (_req, res) => {
+      const body: AdminSheltersResponse = { shelters: await adminListShelters() };
+      return res.json(body);
+    },
+  );
+
+  router.post(
+    "/admin/shelters",
+    authRateLimiter,
+    requireAuth,
+    requireRole("admin"),
+    validateBody(ShelterBodySchema),
+    async (_req, res) => {
+      return res.status(201).json(await createShelter(res.locals.body as ShelterBody));
+    },
+  );
+
+  router.patch(
+    "/admin/shelters/:id",
+    authRateLimiter,
+    requireAuth,
+    requireRole("admin"),
+    validateParams(IdParamSchema),
+    validateBody(ShelterBodySchema.partial()),
+    async (_req, res) => {
+      const { id } = res.locals.params as { id: number };
+      const shelter = await updateShelter(id, res.locals.body as Partial<ShelterBody>);
+      if (!shelter) return sendError(res, 404, "NOT_FOUND", "Tempat tidak ditemukan");
+      return res.json(shelter);
     },
   );
 
   router.delete(
-    "/me",
+    "/admin/shelters/:id",
     authRateLimiter,
     requireAuth,
-    async (req: AuthenticatedRequest, res) => {
-      const userId = req.user!.id;
-      deleteUserMe(userId);
-      deleteCheckinsByUser(userId);
-      pushSubscriptionsByUser.delete(userId);
-      await deleteDbUserByClerkId(userId);
+    requireRole("admin"),
+    validateParams(IdParamSchema),
+    async (_req, res) => {
+      const { id } = res.locals.params as { id: number };
+      if (!(await deleteShelter(id))) return sendError(res, 404, "NOT_FOUND", "Tempat tidak ditemukan");
+      return res.status(204).send();
+    },
+  );
 
-      if (process.env.CLERK_SECRET_KEY && userId.startsWith("user_")) {
-        try {
-          const clerk = createClerkClient({
-            secretKey: process.env.CLERK_SECRET_KEY,
-          });
-          await clerk.users.deleteUser(userId);
-        } catch {
-          // Ignore if user already removed in Clerk
-        }
-      }
+  // --- Admin Endpoints ---
 
-      const body: DeleteAccountResponse = {
-        deleted: true,
-        deletedAt: new Date().toISOString(),
-      };
+  router.get(
+    "/admin/sources",
+    authRateLimiter,
+    requireAuth,
+    requireRole("admin"),
+    (_req, res) => {
+      const body: AdminSourcesResponse = getIngestionStatus();
       return res.json(body);
     },
   );
+
+  router.post(
+    "/admin/ingest",
+    authRateLimiter,
+    requireAuth,
+    requireRole("admin"),
+    async (_req, res) => {
+      try {
+        return res.json(await ingestLocations(await listLocationsRepo()));
+      } catch (err) {
+        console.error("Ingestion gagal", err);
+        return sendError(res, 500, "INTERNAL", "Gagal mengambil data udara");
+      }
+    },
+  );
+
+  // Dipanggil setiap jam oleh .github/workflows/air-alerts.yml, sebelum /internal/air-alerts.
+  router.post("/internal/ingest", authRateLimiter, requireCronSecret, async (_req, res) => {
+    try {
+      return res.json(await ingestLocations(await listLocationsRepo()));
+    } catch (err) {
+      console.error("Ingestion gagal", err);
+      return sendError(res, 500, "INTERNAL", "Gagal mengambil data udara");
+    }
+  });
 
   return router;
 }

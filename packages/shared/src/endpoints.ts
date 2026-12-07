@@ -103,6 +103,36 @@ export const endpoints = {
     params: IdParam("locationId"),
     response: null, // 204 No Content
   },
+  listFamily: {
+    method: "GET",
+    path: "/api/v1/me/family",
+    auth: "required",
+    response: s.FamilyMembersResponseSchema,
+  },
+  /** 201, 404 jika kota tidak ada, 400 jika sudah MAX_FAMILY_MEMBERS anggota */
+  addFamilyMember: {
+    method: "POST",
+    path: "/api/v1/me/family",
+    auth: "required",
+    body: s.FamilyMemberBodySchema,
+    response: s.FamilyMemberSchema,
+  },
+  /** 404 jika anggota bukan milik akun ini */
+  updateFamilyMember: {
+    method: "PATCH",
+    path: "/api/v1/me/family/:id",
+    auth: "required",
+    params: IdParam("id"),
+    body: s.UpdateFamilyMemberBodySchema,
+    response: s.FamilyMemberSchema,
+  },
+  removeFamilyMember: {
+    method: "DELETE",
+    path: "/api/v1/me/family/:id",
+    auth: "required",
+    params: IdParam("id"),
+    response: null, // 204 No Content
+  },
   haze: {
     method: "GET",
     path: "/api/v1/haze",
@@ -145,6 +175,19 @@ export const endpoints = {
     body: s.PushSubscriptionBodySchema,
     response: s.PushSubscriptionResponseSchema,
   },
+  deletePushSubscription: {
+    method: "DELETE",
+    path: "/api/v1/me/push-subscriptions",
+    auth: "required",
+    body: s.DeletePushSubscriptionBodySchema,
+    response: null, // 204 No Content
+  },
+  pushPublicKey: {
+    method: "GET",
+    path: "/api/v1/push/public-key",
+    auth: "none",
+    response: s.PushPublicKeyResponseSchema,
+  },
   weeklyReport: {
     method: "GET",
     path: "/api/v1/me/report",
@@ -157,17 +200,82 @@ export const endpoints = {
     auth: "optional",
     response: s.RealtimeNegotiateResponseSchema,
   },
-  exportMe: {
+  listShelters: {
     method: "GET",
-    path: "/api/v1/me/export",
-    auth: "required",
-    response: s.UserExportResponseSchema,
+    path: "/api/v1/shelters",
+    auth: "none",
+    query: s.CurrentAqiQuerySchema,
+    response: s.SheltersResponseSchema,
   },
-  deleteMe: {
-    method: "DELETE",
-    path: "/api/v1/me",
+  createReport: {
+    method: "POST",
+    path: "/api/v1/reports",
     auth: "required",
-    response: s.DeleteAccountResponseSchema,
+    body: s.CreateReportBodySchema,
+    response: s.CitizenReportSchema,
+  },
+  /** Laporan terverifikasi 24 jam terakhir dalam radius 50 km. */
+  nearbyReports: {
+    method: "GET",
+    path: "/api/v1/reports",
+    auth: "none",
+    query: s.CurrentAqiQuerySchema,
+    response: s.NearbyReportsResponseSchema,
+  },
+  adminListReports: {
+    method: "GET",
+    path: "/api/v1/admin/reports",
+    auth: "required",
+    query: s.AdminReportsQuerySchema,
+    response: s.AdminReportsResponseSchema,
+  },
+  adminReviewReport: {
+    method: "PATCH",
+    path: "/api/v1/admin/reports/:id",
+    auth: "required",
+    params: IdParam("id"),
+    body: s.ReviewReportBodySchema,
+    response: s.CitizenReportSchema,
+  },
+  adminListShelters: {
+    method: "GET",
+    path: "/api/v1/admin/shelters",
+    auth: "required",
+    response: s.AdminSheltersResponseSchema,
+  },
+  adminCreateShelter: {
+    method: "POST",
+    path: "/api/v1/admin/shelters",
+    auth: "required",
+    body: s.ShelterBodySchema,
+    response: s.ShelterSchema,
+  },
+  adminUpdateShelter: {
+    method: "PATCH",
+    path: "/api/v1/admin/shelters/:id",
+    auth: "required",
+    params: IdParam("id"),
+    body: s.ShelterBodySchema.partial(),
+    response: s.ShelterSchema,
+  },
+  adminDeleteShelter: {
+    method: "DELETE",
+    path: "/api/v1/admin/shelters/:id",
+    auth: "required",
+    params: IdParam("id"),
+    response: null, // 204 No Content
+  },
+  adminSources: {
+    method: "GET",
+    path: "/api/v1/admin/sources",
+    auth: "required",
+    response: s.AdminSourcesResponseSchema,
+  },
+  adminIngest: {
+    method: "POST",
+    path: "/api/v1/admin/ingest",
+    auth: "required",
+    response: s.IngestionRunSchema,
   },
 } as const satisfies Record<string, EndpointDef>;
 

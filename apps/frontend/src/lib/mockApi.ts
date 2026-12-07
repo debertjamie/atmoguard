@@ -7,15 +7,26 @@ import {
   categoryForAqi,
   categoryForIspu,
   fixtures,
+  ProfileSchema,
   type AqiReading,
+  type CitizenReport,
+  type CreateReportBody,
+  type Shelter,
+  type ShelterBody,
   type EndpointName,
+  type FamilyMember,
+  type FamilyMemberBody,
   type Favorite,
+  MAX_FAMILY_MEMBERS,
   type Location,
+  type PlanResponse,
   type Profile,
   type RecommendationResponse,
+  type UpdateFamilyMemberBody,
   type UpdateProfileBody,
 } from "@atmoguard/shared";
 import { ApiRequestError } from "./apiError";
+import { wibDate } from "./format";
 
 type Args = {
   params?: Record<string, unknown>;
@@ -44,12 +55,13 @@ function findLocation(id: number): Location {
   return loc;
 }
 
-/** Variasi harian yang deterministik: puncak siang, terendah dini hari. */
+/** Variasi per jam dan per hari yang deterministik: puncak siang, terendah dini hari. */
 function aqiAt(locationId: number, time: number): number {
   const base = BASE_AQI[locationId] ?? 80;
   const hour = new Date(time).getUTCHours() + 7; // WIB
   const wave = Math.sin(((hour - 8) / 24) * 2 * Math.PI);
-  return Math.max(5, Math.round(base * (1 + 0.25 * wave)));
+  const day = [1, 0.8, 0.7, 1.1, 1.3, 1.2, 0.9][Math.floor((time + 7 * HOUR) / (24 * HOUR)) % 7]!;
+  return Math.max(5, Math.round(base * day * (1 + 0.25 * wave)));
 }
 
 function startOfHour(time = Date.now()) {
@@ -94,9 +106,32 @@ function haversineKm(a: { lat: number; lon: number }, b: { lat: number; lon: num
   return Math.round(2 * 6371 * Math.asin(Math.sqrt(h)) * 10) / 10;
 }
 
-/** Tanggal YYYY-MM-DD di WIB. */
-function wibDate(time: number) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(time);
+/** Jam aktivitas (WIB); statusnya dihitung dari AQI tiruan pada jam tersebut. */
+const ACTIVITIES = [
+  { activity: "lari_pagi", start: "05:00", end: "07:30" },
+  { activity: "antar_sekolah", start: "06:30", end: "07:30" },
+  { activity: "buka_jendela", start: "14:00", end: "16:00" },
+];
+
+function plan(locationId: number): PlanResponse {
+  findLocation(locationId);
+  const date = wibDate(Date.now());
+  return {
+    locationId,
+    date,
+    windows: ACTIVITIES.map(({ activity, start, end }) => {
+      const startAt = Date.parse(`${date}T${start}:00+07:00`);
+      const endAt = Date.parse(`${date}T${end}:00+07:00`);
+      const aqi = Math.max(aqiAt(locationId, startAt), aqiAt(locationId, endAt));
+      const [status, advice] =
+        aqi <= 100
+          ? (["safe", "Kualitas udara aman di jam ini."] as const)
+          : aqi <= 150
+            ? (["caution", "Kelompok sensitif sebaiknya mengurangi durasinya."] as const)
+            : (["avoid", "Udara tidak sehat di jam ini."] as const);
+      return { activity, startAt: iso(startAt), endAt: iso(endAt), status, advice };
+    }),
+  };
 }
 
 const TIPS = {
@@ -111,7 +146,7 @@ function recommendation(locationId: number): RecommendationResponse {
   const { aqi, category } = reading(locationId);
   const byCategory = {
     good: { activity: "Udara baik. Aman untuk olahraga dan aktivitas di luar ruangan.", mask: null, tips: [TIPS.sunrise, TIPS.droplet] },
-    moderate: { activity: "Aktivitas ringan di luar masih aman; kurangi olahraga berat jika kamu sensitif.", mask: null, tips: [TIPS.sunrise, TIPS.droplet, TIPS.leaf] },
+    moderate: { activity: "Aktivitas ringan di luar masih aman. Kurangi olahraga berat jika kamu sensitif.", mask: null, tips: [TIPS.sunrise, TIPS.droplet, TIPS.leaf] },
     sensitive: { activity: "Kelompok sensitif sebaiknya membatasi aktivitas berat di luar ruangan.", mask: "Pakai masker N95 jika kamu punya asma atau gangguan pernapasan.", tips: [TIPS.mask, TIPS.wind, TIPS.droplet] },
     unhealthy: { activity: "Kurangi aktivitas di luar ruangan, terutama olahraga.", mask: "Pakai masker N95 saat keluar rumah.", tips: [TIPS.mask, TIPS.wind, TIPS.droplet] },
     hazardous: { activity: "Tetap di dalam ruangan dan tutup jendela.", mask: "Pakai masker N95 bila terpaksa keluar.", tips: [TIPS.wind, TIPS.mask] },
@@ -126,12 +161,17 @@ const STORE_KEY = "atmoguard.mock.user";
 interface MockUser {
   profile: Profile;
   favoriteIds: number[];
+  checkins?: number;
+  family?: (FamilyMemberBody & { id: number })[];
 }
 
 function readUser(): MockUser | null {
   try {
     const raw = localStorage.getItem(STORE_KEY);
-    return raw ? (JSON.parse(raw) as MockUser) : null;
+    if (!raw) return null;
+    const user = JSON.parse(raw) as MockUser;
+    ProfileSchema.parse(user.profile); // Data lama yang tidak valid dianggap belum masuk.
+    return user;
   } catch {
     return null;
   }
@@ -192,6 +232,40 @@ function favorite(locationId: number): Favorite {
 }
 
 const id = (args: Args, key: string) => Number(args.params?.[key]);
+
+function familyMember({ locationId, ...rest }: FamilyMemberBody & { id: number }): FamilyMember {
+  const f = favorite(locationId);
+  return { ...rest, location: f.location, current: f.current };
+}
+
+function ownFamilyMember(user: MockUser, memberId: number) {
+  const member = user.family?.find((m) => m.id === memberId);
+  if (!member) throw new ApiRequestError(404, "NOT_FOUND", "Anggota keluarga tidak ditemukan");
+  return member;
+}
+
+/** Satu sekolah untuk setiap status: /sekolah/1 sampai /sekolah/4. */
+const SCHOOLS = [
+  fixtures.fixtureSchoolStatus,
+  {
+    schoolName: "SDN 2 Bogor",
+    status: "boleh",
+    reason: "Udara diperkirakan baik sampai jam pulang. Olahraga di lapangan bisa seperti biasa.",
+    aqi: 42,
+  },
+  {
+    schoolName: "SMPN 3 Pekanbaru",
+    status: "pindah_ke_dalam",
+    reason: "Udara diperkirakan tidak sehat selama jam sekolah. Olahraga dan upacara dilakukan di dalam ruangan.",
+    aqi: 165,
+  },
+  {
+    schoolName: "SDN 4 Palangkaraya",
+    status: "pindah_ke_dalam",
+    reason: "Asap pekat diperkirakan bertahan sepanjang hari.",
+    aqi: 245,
+  },
+];
 
 type Handler = (args: Args) => unknown;
 
@@ -299,12 +373,63 @@ const handlers: Record<EndpointName, Handler> = {
     return undefined;
   },
 
-  haze: ({ query }) => ({ ...fixtures.fixtureHaze, lat: Number(query?.lat), lon: Number(query?.lon) }),
+  listFamily: () => ({ members: (requireUser().family ?? []).map(familyMember) }),
 
-  plan: (args) => ({ ...fixtures.fixturePlan, locationId: id(args, "locationId") }),
+  addFamilyMember: ({ body }) => {
+    const user = requireUser();
+    const input = body as FamilyMemberBody;
+    const family = user.family ?? [];
+    if (family.length >= MAX_FAMILY_MEMBERS) {
+      throw new ApiRequestError(400, "BAD_REQUEST", `Maksimal ${MAX_FAMILY_MEMBERS} anggota keluarga`);
+    }
+    findLocation(input.locationId);
+    const member = { ...input, id: Math.max(0, ...family.map((m) => m.id)) + 1 };
+    writeUser({ ...user, family: [...family, member] });
+    return familyMember(member);
+  },
+
+  updateFamilyMember: (args) => {
+    const user = requireUser();
+    const patch = args.body as UpdateFamilyMemberBody;
+    const updated = { ...ownFamilyMember(user, id(args, "id")), ...patch };
+    findLocation(updated.locationId);
+    writeUser({ ...user, family: user.family!.map((m) => (m.id === updated.id ? updated : m)) });
+    return familyMember(updated);
+  },
+
+  removeFamilyMember: (args) => {
+    const user = requireUser();
+    const memberId = ownFamilyMember(user, id(args, "id")).id;
+    writeUser({ ...user, family: user.family!.filter((m) => m.id !== memberId) });
+    return undefined;
+  },
+
+  // Hanya kota dengan udara terburuk yang punya titik api, supaya keadaan kosong juga bisa dilihat.
+  haze: ({ query }) => {
+    const here = { lat: Number(query?.lat), lon: Number(query?.lon) };
+    const smoky = MOCK_LOCATIONS.some((l) => BASE_AQI[l.id]! > 130 && haversineKm(here, l) < 25);
+    const hotspots = [
+      { lat: here.lat - 0.44, lon: here.lon + 0.34 },
+      { lat: here.lat + 0.3, lon: here.lon + 0.95 },
+    ];
+    return {
+      ...here,
+      events: (smoky ? hotspots : []).map((hotspot, i) => ({
+        ...fixtures.fixtureHaze.events[0]!,
+        id: i + 1,
+        hotspot,
+        distanceKm: haversineKm(here, hotspot),
+        etaAt: iso(startOfHour() + (9 + i * 6) * HOUR),
+        confidence: i === 0 ? "medium" : "low",
+      })),
+    };
+  },
+
+  plan: (args) => plan(id(args, "locationId")),
 
   createCheckin: ({ body }) => {
-    requireUser();
+    const user = requireUser();
+    writeUser({ ...user, checkins: (user.checkins ?? 0) + 1 });
     const input = body as { locationId: number; symptoms: string[]; inhalerUsed?: boolean };
     return {
       id: Date.now() % 1_000_000,
@@ -317,16 +442,29 @@ const handlers: Record<EndpointName, Handler> = {
   },
 
   personalThreshold: () => {
-    requireUser();
-    return fixtures.fixturePersonalThreshold;
+    return { ...fixtures.fixturePersonalThreshold, nSamples: requireUser().checkins ?? 0 };
   },
 
-  schoolStatus: (args) => ({ ...fixtures.fixtureSchoolStatus, schoolId: id(args, "id") }),
+  schoolStatus: (args) => {
+    const school = SCHOOLS[id(args, "id") - 1];
+    if (!school) throw new ApiRequestError(404, "NOT_FOUND", "Sekolah tidak ditemukan");
+    const slot = (new Date().getUTCHours() + 7) % 24 < 11 ? "pagi" : "siang"; // WIB
+    return { ...school, schoolId: id(args, "id"), forDate: wibDate(Date.now()), slot };
+  },
 
   pushSubscriptions: ({ body }) => {
     requireUser();
     return { saved: true, endpoint: (body as { endpoint: string }).endpoint };
   },
+
+  deletePushSubscription: () => {
+    requireUser();
+  },
+
+  // Kunci publik contoh (pasangan privatnya tidak disimpan): browser bisa berlangganan, tetapi tidak ada yang mengirim.
+  pushPublicKey: () => ({
+    publicKey: "BMmeXyoFezlRWQwCdkSxE9cS3jN3Mo5mq3cDH802jfXjXYD_LSF9cxxcHe0zGi9xUtDttncq0w-zRveCCi-TsQs",
+  }),
 
   weeklyReport: () => {
     requireUser();
@@ -342,22 +480,150 @@ const handlers: Record<EndpointName, Handler> = {
 
   realtimeNegotiate: () => ({ mode: "polling-fallback", pollIntervalSeconds: 300 }),
 
-  exportMe: () => {
-    const u = requireUser();
+  // Dekat Jakarta memakai daftar yang dikelola di panel admin. Di kota lain, tempat contoh di sekitar titik yang diminta.
+  listShelters: ({ query }) => {
+    const here = { lat: Number(query?.lat), lon: Number(query?.lon) };
+    const managed = readStore<Shelter>(SHELTER_KEY, seedShelters);
+    const near = managed.filter((s) => haversineKm(here, s) < NEAR_KM);
+    const list = near.length > 0 ? near : sampleShelters(here);
     return {
-      exportedAt: iso(Date.now()),
-      profile: u.profile,
-      favorites: u.favoriteIds.map(favorite),
-      checkins: [],
+      shelters: list.map((s) => ({ ...s, distanceKm: haversineKm(here, s) })).sort((a, b) => a.distanceKm - b.distanceKm),
     };
   },
 
-  deleteMe: () => {
+  createReport: ({ body }) => {
     requireUser();
-    mockSignOut();
-    return { deleted: true, deletedAt: iso(Date.now()) };
+    const { idempotencyKey: _, ...input } = body as CreateReportBody;
+    const reports = readStore<CitizenReport>(REPORT_KEY, seedReports);
+    const report: CitizenReport = { ...input, id: nextId(reports), reportedAt: iso(Date.now()), status: "pending" };
+    writeStore(REPORT_KEY, [report, ...reports]);
+    return report;
+  },
+
+  nearbyReports: ({ query }) => {
+    const here = { lat: Number(query?.lat), lon: Number(query?.lon) };
+    return {
+      reports: readStore<CitizenReport>(REPORT_KEY, seedReports)
+        .filter((r) => r.status === "verified" && Date.parse(r.reportedAt) > Date.now() - 24 * HOUR)
+        .map((r) => ({ id: r.id, reportedAt: r.reportedAt, haze: r.haze, visibility: r.visibility, burningSmell: r.burningSmell, distanceKm: haversineKm(here, r) }))
+        .filter((r) => r.distanceKm < NEAR_KM)
+        .sort((a, b) => a.distanceKm - b.distanceKm),
+    };
+  },
+
+  adminListReports: ({ query }) => {
+    requireUser();
+    const status = query?.status ?? "pending";
+    return { reports: readStore<CitizenReport>(REPORT_KEY, seedReports).filter((r) => r.status === status) };
+  },
+
+  adminReviewReport: (args) => {
+    requireUser();
+    const { status } = args.body as { status: CitizenReport["status"] };
+    return updateItem<CitizenReport>(REPORT_KEY, seedReports, id(args, "id"), { status });
+  },
+
+  adminSources: () => {
+    requireUser();
+    return { source: "open-meteo", cachedLocations: MOCK_LOCATIONS.length, lastRun: mockIngestRun };
+  },
+
+  adminIngest: () => {
+    requireUser();
+    mockIngestRun = { ranAt: iso(Date.now()), succeeded: MOCK_LOCATIONS.length, failed: 0, errors: [] };
+    return mockIngestRun;
+  },
+
+  adminListShelters: () => {
+    requireUser();
+    return { shelters: readStore<Shelter>(SHELTER_KEY, seedShelters) };
+  },
+
+  adminCreateShelter: ({ body }) => {
+    requireUser();
+    const shelters = readStore<Shelter>(SHELTER_KEY, seedShelters);
+    const shelter: Shelter = { ...(body as ShelterBody), id: nextId(shelters) };
+    writeStore(SHELTER_KEY, [...shelters, shelter]);
+    return shelter;
+  },
+
+  adminUpdateShelter: (args) => {
+    requireUser();
+    return updateItem<Shelter>(SHELTER_KEY, seedShelters, id(args, "id"), args.body as Partial<ShelterBody>);
+  },
+
+  adminDeleteShelter: (args) => {
+    requireUser();
+    const shelters = readStore<Shelter>(SHELTER_KEY, seedShelters);
+    if (!shelters.some((s) => s.id === id(args, "id"))) throw new ApiRequestError(404, "NOT_FOUND", "Tempat tidak ditemukan");
+    writeStore(SHELTER_KEY, shelters.filter((s) => s.id !== id(args, "id")));
   },
 };
+
+let mockIngestRun: { ranAt: string; succeeded: number; failed: number; errors: string[] } | null = null;
+
+const NEAR_KM = 50;
+const REPORT_KEY = "atmoguard.mock.reports";
+const SHELTER_KEY = "atmoguard.mock.shelters";
+/** Titik contoh untuk data yang dikelola admin (Jakarta Barat, sama dengan lokasi bawaan). */
+const JAKARTA = { lat: -6.1674, lon: 106.7637 };
+
+function readStore<T>(key: string, seed: () => T[]): T[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) return JSON.parse(raw) as T[];
+  } catch {
+    // Penyimpanan tidak tersedia; mulai dari data contoh.
+  }
+  const items = seed();
+  writeStore(key, items);
+  return items;
+}
+
+function writeStore<T>(key: string, items: T[]) {
+  try {
+    localStorage.setItem(key, JSON.stringify(items));
+  } catch {
+    // Perubahan hanya bertahan sampai halaman dimuat ulang.
+  }
+}
+
+function nextId(items: { id: number }[]) {
+  return Math.max(0, ...items.map((i) => i.id)) + 1;
+}
+
+function updateItem<T extends { id: number }>(key: string, seed: () => T[], itemId: number, patch: Partial<T>): T {
+  const items = readStore(key, seed);
+  const item = items.find((i) => i.id === itemId);
+  if (!item) throw new ApiRequestError(404, "NOT_FOUND", "Data tidak ditemukan");
+  const updated = { ...item, ...patch };
+  writeStore(key, items.map((i) => (i.id === itemId ? updated : i)));
+  return updated;
+}
+
+function sampleShelters(here: { lat: number; lon: number }): Shelter[] {
+  return SHELTERS.map(({ dLat, dLon, ...s }, i) => ({ ...s, id: i + 1, lat: here.lat + dLat, lon: here.lon + dLon }));
+}
+
+function seedShelters() {
+  return sampleShelters(JAKARTA);
+}
+
+function seedReports(): CitizenReport[] {
+  const at = (hoursAgo: number) => iso(Date.now() - hoursAgo * HOUR);
+  return [
+    { id: 1, lat: JAKARTA.lat + 0.02, lon: JAKARTA.lon - 0.01, haze: "moderate", visibility: "reduced", burningSmell: true, note: "Bau sampah dibakar dari arah kali", reportedAt: at(1), status: "pending" },
+    { id: 2, lat: JAKARTA.lat - 0.03, lon: JAKARTA.lon + 0.02, haze: "light", visibility: "normal", burningSmell: false, note: null, reportedAt: at(2), status: "pending" },
+    { id: 3, lat: JAKARTA.lat + 0.01, lon: JAKARTA.lon + 0.03, haze: "moderate", visibility: "reduced", burningSmell: true, note: null, reportedAt: at(3), status: "verified" },
+  ];
+}
+
+const SHELTERS = [
+  { name: "Puskesmas Kecamatan", type: "clinic", dLat: 0.006, dLon: -0.004, hours: "24 jam", activeDuringHaze: true },
+  { name: "Perpustakaan Daerah", type: "library", dLat: -0.011, dLon: 0.008, hours: "08.00-16.00", activeDuringHaze: true },
+  { name: "Posko Asap Kelurahan", type: "shelter", dLat: 0.019, dLon: 0.014, hours: null, activeDuringHaze: true },
+  { name: "Mal Kota", type: "mall", dLat: -0.024, dLon: -0.021, hours: "10.00-22.00", activeDuringHaze: false },
+] as const;
 
 export const mockHandlers = Object.fromEntries(
   Object.entries(handlers).map(([name, handler]) => [

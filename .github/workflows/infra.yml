@@ -30,7 +30,9 @@ jobs:
       pull-requests: write
     strategy:
       matrix:
-        env: [staging, production]
+        # production belum disiapkan (belum ada vars di environment production-plan dan
+        # infra/env/prod.bicepparam), tambahkan kembali setelah keduanya ada.
+        env: [staging]
     environment: ${{ matrix.env }}-plan   # environment tanpa approval, hanya berisi vars
     steps:
       - uses: actions/checkout@v5
@@ -82,9 +84,25 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       - name: Deploy Bicep
+        env:
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          WA_ENCRYPTION_KEY: ${{ secrets.WA_ENCRYPTION_KEY }}
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
+          # Pertahankan image yang sedang jalan, kalau tidak aplikasi kembali ke image contoh.
+          images=()
+          for pair in api:backendImage web:frontendImage; do
+            image=$(az containerapp show -n "ca-atmoguard-${pair%%:*}-${{ vars.ENV_SUFFIX }}" -g "${{ vars.RESOURCE_GROUP }}" \
+              --query 'properties.template.containers[0].image' -o tsv 2>/dev/null || true)
+            if [ -n "$image" ]; then images+=(--parameters "${pair#*:}=$image"); fi
+          done
           az deployment group create \
             --name "atmoguard-${{ github.run_number }}" \
             --resource-group "${{ vars.RESOURCE_GROUP }}" \
             --template-file infra/main.bicep \
-            --parameters "infra/env/${{ vars.ENV_SUFFIX }}.bicepparam"
+            --parameters "infra/env/${{ vars.ENV_SUFFIX }}.bicepparam" \
+            "${images[@]}"
