@@ -2,7 +2,7 @@
 // shortcut: file lama dari rilis sebelumnya tidak dihapus, naikkan nomor versi untuk membersihkannya.
 const APP = "atmoguard-app-v1";
 const DATA = "atmoguard-data"; // Nama ini juga dipakai di lib/session.tsx saat pengguna keluar.
-const PAGES = ["/beranda", "/kota", "/peringatan", "/prakiraan", "/profil", "/rencana", "/asap", "/udara-bersih"];
+const PAGES = ["/beranda", "/kota", "/peringatan", "/prakiraan", "/profil", "/rencana", "/asap", "/udara-bersih", "/lapor-asap"];
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
