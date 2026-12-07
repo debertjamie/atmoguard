@@ -30,7 +30,9 @@ jobs:
       pull-requests: write
     strategy:
       matrix:
-        env: [staging, production]
+        # production belum disiapkan (belum ada vars di environment production-plan dan
+        # infra/env/prod.bicepparam), tambahkan kembali setelah keduanya ada.
+        env: [staging]
     environment: ${{ matrix.env }}-plan   # environment tanpa approval, hanya berisi vars
     steps:
       - uses: actions/checkout@v5
@@ -87,6 +89,9 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           WA_ENCRYPTION_KEY: ${{ secrets.WA_ENCRYPTION_KEY }}
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           # Pertahankan image yang sedang jalan, kalau tidak aplikasi kembali ke image contoh.
           images=()

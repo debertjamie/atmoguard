@@ -1,0 +1,31 @@
+name: Air alerts
+
+# Setiap jam meminta API mengirim Web Push ke pengguna yang udaranya melewati batas.
+# Kebutuhan di environment staging: vars.API_URL dan secrets.CRON_SECRET
+# (nilainya sama dengan secret CRON_SECRET yang dipakai workflow Infra).
+
+on:
+  schedule:
+    - cron: '17 * * * *' # menit 17, setelah data AQI per jam biasanya masuk
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: Kirim peringatan (staging)
+    if: vars.AZURE_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 5
+    steps:
+      - name: Panggil pengecek peringatan
+        env:
+          API_URL: ${{ vars.API_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          # API bisa sedang tidur (minReplicas 0), jadi beri waktu bangun dan coba ulang.
+          curl -fsS --retry 3 --retry-all-errors --retry-delay 10 --max-time 90 \
+            -X POST "$API_URL/api/v1/internal/air-alerts" \
+            -H "x-cron-secret: $CRON_SECRET"

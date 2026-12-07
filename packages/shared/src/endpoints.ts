@@ -145,6 +145,19 @@ export const endpoints = {
     body: s.PushSubscriptionBodySchema,
     response: s.PushSubscriptionResponseSchema,
   },
+  deletePushSubscription: {
+    method: "DELETE",
+    path: "/api/v1/me/push-subscriptions",
+    auth: "required",
+    body: s.DeletePushSubscriptionBodySchema,
+    response: null, // 204 No Content
+  },
+  pushPublicKey: {
+    method: "GET",
+    path: "/api/v1/push/public-key",
+    auth: "none",
+    response: s.PushPublicKeyResponseSchema,
+  },
   weeklyReport: {
     method: "GET",
     path: "/api/v1/me/report",
