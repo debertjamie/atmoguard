@@ -9,6 +9,8 @@ import {
   ForecastResponseSchema,
   LocationSearchQuerySchema,
   LocationSearchResponseSchema,
+  NearbyReportSchema,
+  ShelterBodySchema,
   ProfileSchema,
   RecommendationQuerySchema,
   RecommendationResponseSchema,
@@ -104,5 +106,31 @@ describe("request parsing", () => {
   it("coerces path params", () => {
     expect(endpoints.locationAqi.params.parse({ id: "3" })).toEqual({ id: 3 });
     expect(() => endpoints.locationAqi.params.parse({ id: "abc" })).toThrow();
+  });
+});
+
+describe("citizen reports", () => {
+  const report = {
+    id: 1,
+    lat: -6.2,
+    lon: 106.8,
+    haze: "thick",
+    visibility: "reduced",
+    burningSmell: true,
+    note: "di rumah",
+    reportedAt: "2026-12-07T01:00:00Z",
+    status: "verified",
+  };
+
+  it("public reports hide the exact point and the note", () => {
+    const parsed = NearbyReportSchema.parse({ ...report, distanceKm: 3 });
+    expect(parsed).not.toHaveProperty("lat");
+    expect(parsed).not.toHaveProperty("note");
+  });
+
+  it("shelter body rejects coordinates out of range", () => {
+    const body = { name: "Posko", type: "shelter", lat: -95, lon: 106.8, hours: null, activeDuringHaze: true };
+    expect(ShelterBodySchema.safeParse(body).success).toBe(false);
+    expect(ShelterBodySchema.safeParse({ ...body, lat: -6.2 }).success).toBe(true);
   });
 });

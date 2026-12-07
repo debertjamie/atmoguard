@@ -2,7 +2,7 @@
 // shortcut: file lama dari rilis sebelumnya tidak dihapus, naikkan nomor versi untuk membersihkannya.
 const APP = "atmoguard-app-v1";
 const DATA = "atmoguard-data"; // Nama ini juga dipakai di lib/session.tsx saat pengguna keluar.
-const PAGES = ["/beranda", "/kota", "/peringatan", "/prakiraan", "/profil", "/rencana", "/asap"];
+const PAGES = ["/beranda", "/kota", "/peringatan", "/prakiraan", "/profil", "/rencana", "/asap", "/udara-bersih", "/lapor-asap"];
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -73,14 +73,28 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
+// Web Push dari backend (apps/backend/src/services/pushService.ts), tetap muncul saat aplikasi tertutup.
+self.addEventListener("push", (event) => {
+  const data = event.data ? event.data.json() : {};
+  event.waitUntil(
+    self.registration.showNotification(data.title || "AtmoGuard", {
+      body: data.body,
+      // Tag sama dengan peringatan di aplikasi, jadi notifikasi yang sama tidak muncul dua kali.
+      tag: data.tag,
+      data: { url: data.url || "/peringatan" },
+    }),
+  );
+});
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || "/peringatan";
   event.waitUntil(
     (async () => {
       const [open] = await self.clients.matchAll({ type: "window" });
-      if (!open) return self.clients.openWindow("/peringatan");
+      if (!open) return self.clients.openWindow(url);
       await open.focus();
-      return open.navigate("/peringatan");
+      return open.navigate(url);
     })(),
   );
 });

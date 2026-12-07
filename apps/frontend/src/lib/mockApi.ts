@@ -9,6 +9,10 @@ import {
   fixtures,
   ProfileSchema,
   type AqiReading,
+  type CitizenReport,
+  type CreateReportBody,
+  type Shelter,
+  type ShelterBody,
   type EndpointName,
   type Favorite,
   type Location,
@@ -406,6 +410,15 @@ const handlers: Record<EndpointName, Handler> = {
     return { saved: true, endpoint: (body as { endpoint: string }).endpoint };
   },
 
+  deletePushSubscription: () => {
+    requireUser();
+  },
+
+  // Kunci publik contoh (pasangan privatnya tidak disimpan): browser bisa berlangganan, tetapi tidak ada yang mengirim.
+  pushPublicKey: () => ({
+    publicKey: "BMmeXyoFezlRWQwCdkSxE9cS3jN3Mo5mq3cDH802jfXjXYD_LSF9cxxcHe0zGi9xUtDttncq0w-zRveCCi-TsQs",
+  }),
+
   weeklyReport: () => {
     requireUser();
     return {
@@ -419,7 +432,138 @@ const handlers: Record<EndpointName, Handler> = {
   },
 
   realtimeNegotiate: () => ({ mode: "polling-fallback", pollIntervalSeconds: 300 }),
+
+  // Dekat Jakarta memakai daftar yang dikelola di panel admin. Di kota lain, tempat contoh di sekitar titik yang diminta.
+  listShelters: ({ query }) => {
+    const here = { lat: Number(query?.lat), lon: Number(query?.lon) };
+    const managed = readStore<Shelter>(SHELTER_KEY, seedShelters);
+    const near = managed.filter((s) => haversineKm(here, s) < NEAR_KM);
+    const list = near.length > 0 ? near : sampleShelters(here);
+    return {
+      shelters: list.map((s) => ({ ...s, distanceKm: haversineKm(here, s) })).sort((a, b) => a.distanceKm - b.distanceKm),
+    };
+  },
+
+  createReport: ({ body }) => {
+    requireUser();
+    const { idempotencyKey: _, ...input } = body as CreateReportBody;
+    const reports = readStore<CitizenReport>(REPORT_KEY, seedReports);
+    const report: CitizenReport = { ...input, id: nextId(reports), reportedAt: iso(Date.now()), status: "pending" };
+    writeStore(REPORT_KEY, [report, ...reports]);
+    return report;
+  },
+
+  nearbyReports: ({ query }) => {
+    const here = { lat: Number(query?.lat), lon: Number(query?.lon) };
+    return {
+      reports: readStore<CitizenReport>(REPORT_KEY, seedReports)
+        .filter((r) => r.status === "verified" && Date.parse(r.reportedAt) > Date.now() - 24 * HOUR)
+        .map((r) => ({ id: r.id, reportedAt: r.reportedAt, haze: r.haze, visibility: r.visibility, burningSmell: r.burningSmell, distanceKm: haversineKm(here, r) }))
+        .filter((r) => r.distanceKm < NEAR_KM)
+        .sort((a, b) => a.distanceKm - b.distanceKm),
+    };
+  },
+
+  adminListReports: ({ query }) => {
+    requireUser();
+    const status = query?.status ?? "pending";
+    return { reports: readStore<CitizenReport>(REPORT_KEY, seedReports).filter((r) => r.status === status) };
+  },
+
+  adminReviewReport: (args) => {
+    requireUser();
+    const { status } = args.body as { status: CitizenReport["status"] };
+    return updateItem<CitizenReport>(REPORT_KEY, seedReports, id(args, "id"), { status });
+  },
+
+  adminListShelters: () => {
+    requireUser();
+    return { shelters: readStore<Shelter>(SHELTER_KEY, seedShelters) };
+  },
+
+  adminCreateShelter: ({ body }) => {
+    requireUser();
+    const shelters = readStore<Shelter>(SHELTER_KEY, seedShelters);
+    const shelter: Shelter = { ...(body as ShelterBody), id: nextId(shelters) };
+    writeStore(SHELTER_KEY, [...shelters, shelter]);
+    return shelter;
+  },
+
+  adminUpdateShelter: (args) => {
+    requireUser();
+    return updateItem<Shelter>(SHELTER_KEY, seedShelters, id(args, "id"), args.body as Partial<ShelterBody>);
+  },
+
+  adminDeleteShelter: (args) => {
+    requireUser();
+    const shelters = readStore<Shelter>(SHELTER_KEY, seedShelters);
+    if (!shelters.some((s) => s.id === id(args, "id"))) throw new ApiRequestError(404, "NOT_FOUND", "Tempat tidak ditemukan");
+    writeStore(SHELTER_KEY, shelters.filter((s) => s.id !== id(args, "id")));
+  },
 };
+
+const NEAR_KM = 50;
+const REPORT_KEY = "atmoguard.mock.reports";
+const SHELTER_KEY = "atmoguard.mock.shelters";
+/** Titik contoh untuk data yang dikelola admin (Jakarta Barat, sama dengan lokasi bawaan). */
+const JAKARTA = { lat: -6.1674, lon: 106.7637 };
+
+function readStore<T>(key: string, seed: () => T[]): T[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) return JSON.parse(raw) as T[];
+  } catch {
+    // Penyimpanan tidak tersedia; mulai dari data contoh.
+  }
+  const items = seed();
+  writeStore(key, items);
+  return items;
+}
+
+function writeStore<T>(key: string, items: T[]) {
+  try {
+    localStorage.setItem(key, JSON.stringify(items));
+  } catch {
+    // Perubahan hanya bertahan sampai halaman dimuat ulang.
+  }
+}
+
+function nextId(items: { id: number }[]) {
+  return Math.max(0, ...items.map((i) => i.id)) + 1;
+}
+
+function updateItem<T extends { id: number }>(key: string, seed: () => T[], itemId: number, patch: Partial<T>): T {
+  const items = readStore(key, seed);
+  const item = items.find((i) => i.id === itemId);
+  if (!item) throw new ApiRequestError(404, "NOT_FOUND", "Data tidak ditemukan");
+  const updated = { ...item, ...patch };
+  writeStore(key, items.map((i) => (i.id === itemId ? updated : i)));
+  return updated;
+}
+
+function sampleShelters(here: { lat: number; lon: number }): Shelter[] {
+  return SHELTERS.map(({ dLat, dLon, ...s }, i) => ({ ...s, id: i + 1, lat: here.lat + dLat, lon: here.lon + dLon }));
+}
+
+function seedShelters() {
+  return sampleShelters(JAKARTA);
+}
+
+function seedReports(): CitizenReport[] {
+  const at = (hoursAgo: number) => iso(Date.now() - hoursAgo * HOUR);
+  return [
+    { id: 1, lat: JAKARTA.lat + 0.02, lon: JAKARTA.lon - 0.01, haze: "moderate", visibility: "reduced", burningSmell: true, note: "Bau sampah dibakar dari arah kali", reportedAt: at(1), status: "pending" },
+    { id: 2, lat: JAKARTA.lat - 0.03, lon: JAKARTA.lon + 0.02, haze: "light", visibility: "normal", burningSmell: false, note: null, reportedAt: at(2), status: "pending" },
+    { id: 3, lat: JAKARTA.lat + 0.01, lon: JAKARTA.lon + 0.03, haze: "moderate", visibility: "reduced", burningSmell: true, note: null, reportedAt: at(3), status: "verified" },
+  ];
+}
+
+const SHELTERS = [
+  { name: "Puskesmas Kecamatan", type: "clinic", dLat: 0.006, dLon: -0.004, hours: "24 jam", activeDuringHaze: true },
+  { name: "Perpustakaan Daerah", type: "library", dLat: -0.011, dLon: 0.008, hours: "08.00-16.00", activeDuringHaze: true },
+  { name: "Posko Asap Kelurahan", type: "shelter", dLat: 0.019, dLon: 0.014, hours: null, activeDuringHaze: true },
+  { name: "Mal Kota", type: "mall", dLat: -0.024, dLon: -0.021, hours: "10.00-22.00", activeDuringHaze: false },
+] as const;
 
 export const mockHandlers = Object.fromEntries(
   Object.entries(handlers).map(([name, handler]) => [

@@ -15,6 +15,8 @@ interface ActiveLocation {
   here: ReturnType<typeof useApi<"currentAqi">>;
   /** Status pembacaan lokasi dari browser. Selain "found", `here` memakai DEFAULT_COORDS. */
   geo: "searching" | "found" | "off";
+  /** Posisi pengguna, atau DEFAULT_COORDS bila belum terbaca. */
+  coords: { lat: number; lon: number };
 }
 
 const KEY = "atmoguard.city";
@@ -57,7 +59,7 @@ export function ActiveLocationProvider({ children }: { children: ReactNode }) {
 
   return (
     <ActiveLocationContext.Provider
-      value={{ locationId: chosen ?? here.data?.location.id ?? null, chosenId: chosen, setLocationId, here, geo }}
+      value={{ locationId: chosen ?? here.data?.location.id ?? null, chosenId: chosen, setLocationId, here, geo, coords }}
     >
       {children}
     </ActiveLocationContext.Provider>

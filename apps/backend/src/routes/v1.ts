@@ -7,6 +7,8 @@ import {
   type CreateCheckin,
   CreateCheckinSchema,
   CurrentAqiQuerySchema,
+  type DeletePushSubscriptionBody,
+  DeletePushSubscriptionBodySchema,
   type CurrentAqiResponse,
   type FavoritesResponse,
   fixtures,
@@ -22,6 +24,7 @@ import {
   type PlanResponse,
   type PushSubscriptionBody,
   PushSubscriptionBodySchema,
+  type PushPublicKeyResponse,
   type PushSubscriptionResponse,
   type RealtimeNegotiateResponse,
   RecommendationQuerySchema,
@@ -50,6 +53,7 @@ import {
   requireRole,
   type TokenVerifier,
 } from "../middleware/auth";
+import { requireCronSecret } from "../middleware/cron";
 import { edgeCache } from "../middleware/edgeCache";
 import { authRateLimiter } from "../middleware/rateLimit";
 import {
@@ -59,6 +63,13 @@ import {
   validateQuery,
 } from "../middleware/validate";
 import { cache, cacheKeys } from "../services/cache";
+import {
+  deleteSubscription,
+  isPushConfigured,
+  runAirAlerts,
+  saveSubscription,
+  vapidPublicKey,
+} from "../services/pushService";
 import {
   createCheckin,
   getPersonalThreshold,
@@ -70,8 +81,6 @@ import {
   removeFavorite,
   updateProfile,
 } from "../services/meService";
-
-const pushSubscriptionsByUser = new Map<string, PushSubscriptionBody[]>();
 
 export function createV1Router(verifyToken?: TokenVerifier) {
   const router = Router();
@@ -393,17 +402,52 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     authRateLimiter,
     requireAuth,
     validateBody(PushSubscriptionBodySchema),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const sub = res.locals.body as PushSubscriptionBody;
-      const existing = pushSubscriptionsByUser.get(req.user!.id) ?? [];
-      const deduped = existing.filter((item) => item.endpoint !== sub.endpoint);
-      pushSubscriptionsByUser.set(req.user!.id, [...deduped, sub]);
+      if (!(await findLocationByIdRepo(sub.locationId))) {
+        return sendError(res, 404, "NOT_FOUND", "Lokasi tidak ditemukan");
+      }
+      if (!(await saveSubscription(req.user!.id, sub))) {
+        return sendError(res, 500, "INTERNAL", "Gagal menyimpan langganan notifikasi");
+      }
       const body: PushSubscriptionResponse = {
         saved: true,
         endpoint: sub.endpoint,
       };
       return res.status(201).json(body);
     },
+  );
+
+  router.delete(
+    "/me/push-subscriptions",
+    authRateLimiter,
+    requireAuth,
+    validateBody(DeletePushSubscriptionBodySchema),
+    async (req: AuthenticatedRequest, res) => {
+      const { endpoint } = res.locals.body as DeletePushSubscriptionBody;
+      if (!(await deleteSubscription(req.user!.id, endpoint))) {
+        return sendError(res, 500, "INTERNAL", "Gagal menghapus langganan notifikasi");
+      }
+      return res.status(204).end();
+    },
+  );
+
+  router.get("/push/public-key", (_req, res) => {
+    const body: PushPublicKeyResponse = { publicKey: isPushConfigured() ? vapidPublicKey() : null };
+    res.json(body);
+  });
+
+  router.post("/internal/air-alerts", authRateLimiter, requireCronSecret, async (_req, res) => {
+    if (!isPushConfigured()) {
+      return sendError(res, 503, "UPSTREAM_UNAVAILABLE", "Web Push belum dikonfigurasi");
+    }
+    try {
+      return res.json(await runAirAlerts());
+    } catch (err) {
+      console.error("Pengecekan peringatan gagal", err);
+      return sendError(res, 500, "INTERNAL", "Pengecekan peringatan gagal");
+    }
+  },
   );
 
   router.get(

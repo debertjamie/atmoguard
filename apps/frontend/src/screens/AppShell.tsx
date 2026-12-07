@@ -7,6 +7,7 @@ import { BottomNav, NAV_ITEMS } from "@/components/BottomNav";
 import { Logo } from "@/components/Logo";
 import { useActiveLocation } from "@/lib/activeLocation";
 import { useAirAlerts } from "@/lib/alerts";
+import { syncPush } from "@/lib/push";
 
 function subscribeOnline(onChange: () => void) {
   window.addEventListener("online", onChange);
@@ -20,7 +21,11 @@ function subscribeOnline(onChange: () => void) {
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
-  useAirAlerts(useActiveLocation().locationId);
+  const { locationId } = useActiveLocation();
+  useAirAlerts(locationId);
+  useEffect(() => {
+    if (locationId !== null) syncPush(locationId).catch(() => {}); // Dicoba lagi saat aplikasi dibuka berikutnya.
+  }, [locationId]);
   useEffect(() => {
     // Saat pengembangan, salinan halaman lama membuat perubahan kode tidak terlihat.
     if (process.env.NODE_ENV === "production") navigator.serviceWorker?.register("/sw.js");
