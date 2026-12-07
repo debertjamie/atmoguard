@@ -15,5 +15,5 @@ param apiSecrets = {
   'wa-encryption-key': readEnvironmentVariable('WA_ENCRYPTION_KEY', '')
   'vapid-public-key': readEnvironmentVariable('VAPID_PUBLIC_KEY', '')
   'vapid-private-key': readEnvironmentVariable('VAPID_PRIVATE_KEY', '')
-  'push-cron-secret': readEnvironmentVariable('PUSH_CRON_SECRET', '')
+  'cron-secret': readEnvironmentVariable('CRON_SECRET', '')
 }

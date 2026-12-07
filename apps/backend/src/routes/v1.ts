@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import { verifyWebhook } from "@clerk/backend/webhooks";
 import { Router } from "express";
 import {
@@ -49,6 +48,7 @@ import {
   requireRole,
   type TokenVerifier,
 } from "../middleware/auth";
+import { requireCronSecret } from "../middleware/cron";
 import { edgeCache } from "../middleware/edgeCache";
 import { authRateLimiter } from "../middleware/rateLimit";
 import {
@@ -431,16 +431,9 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     res.json(body);
   });
 
-  // Dipanggil terjadwal oleh .github/workflows/air-alerts.yml, dilindungi PUSH_CRON_SECRET.
-  router.post("/internal/air-alerts", authRateLimiter, async (req, res) => {
-    const secret = process.env.PUSH_CRON_SECRET;
-    if (!secret || !isPushConfigured()) {
+  router.post("/internal/air-alerts", authRateLimiter, requireCronSecret, async (_req, res) => {
+    if (!isPushConfigured()) {
       return sendError(res, 503, "UPSTREAM_UNAVAILABLE", "Web Push belum dikonfigurasi");
-    }
-    const given = Buffer.from(req.get("x-cron-secret") ?? "");
-    const expected = Buffer.from(secret);
-    if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
-      return sendError(res, 401, "UNAUTHORIZED", "Rahasia cron tidak cocok");
     }
     try {
       return res.json(await runAirAlerts());

@@ -357,7 +357,7 @@ test("Push public key and cron endpoint stay off until configured", async () => 
 test("Cron endpoint rejects a wrong secret", async () => {
   process.env.VAPID_PUBLIC_KEY = "pub";
   process.env.VAPID_PRIVATE_KEY = "priv";
-  process.env.PUSH_CRON_SECRET = "right-secret";
+  process.env.CRON_SECRET = "right-secret";
   try {
     await withServer(async (baseUrl) => {
       const run = await fetch(`${baseUrl}/api/v1/internal/air-alerts`, {
@@ -369,7 +369,7 @@ test("Cron endpoint rejects a wrong secret", async () => {
   } finally {
     delete process.env.VAPID_PUBLIC_KEY;
     delete process.env.VAPID_PRIVATE_KEY;
-    delete process.env.PUSH_CRON_SECRET;
+    delete process.env.CRON_SECRET;
   }
 });
 
