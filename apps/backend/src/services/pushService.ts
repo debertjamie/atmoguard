@@ -108,7 +108,9 @@ async function setLastAlertKey(endpoint: string, key: string) {
     if (sub) sub.lastAlertKey = key;
     return;
   }
-  await supabase.from(TABLE).update({ last_alert_key: key }).eq("endpoint", endpoint);
+  const { error } = await supabase.from(TABLE).update({ last_alert_key: key }).eq("endpoint", endpoint);
+  // Tanpa kunci ini, peringatan yang sama terkirim lagi setiap jam, jadi kegagalannya harus terlihat di log.
+  if (error) console.error("Gagal menyimpan last_alert_key", error.message);
 }
 
 async function removeEndpoint(endpoint: string) {
@@ -117,7 +119,8 @@ async function removeEndpoint(endpoint: string) {
     memory.delete(endpoint);
     return;
   }
-  await supabase.from(TABLE).delete().eq("endpoint", endpoint);
+  const { error } = await supabase.from(TABLE).delete().eq("endpoint", endpoint);
+  if (error) console.error("Gagal menghapus langganan push yang sudah dicabut", error.message);
 }
 
 export function resetPushStoreForTest() {
