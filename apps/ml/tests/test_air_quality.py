@@ -3,6 +3,7 @@ import sys
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
+import pytest
 from fastapi.testclient import TestClient
 
 ML_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -17,6 +18,7 @@ from air_quality import (
 )
 from haze_eta import backtest_haze_eta, estimate_haze_eta
 from main import app
+from notifications.projection_trigger import predict_and_trigger
 from recommendations import get_health_recommendation
 
 client = TestClient(app)
@@ -244,3 +246,42 @@ def test_haze_eta_close_hotspot():
     assert (
         res["message"] == "Titik panas berada sangat dekat. Asap bisa tiba kapan saja."
     )
+
+
+def _current(aqi: int) -> dict:
+    # Tanpa "Waktu", sekaligus menguji waktu dasar jatuh ke jam sekarang.
+    return {
+        "AQI_US": aqi,
+        "PM2.5 (µg/m³)": 40.0,
+        "PM10 (µg/m³)": 60.0,
+        "O3 (µg/m³)": 50.0,
+        "CO2 (ppm)": 420.0,
+    }
+
+
+@pytest.mark.parametrize(
+    ("current", "projected", "threshold", "alert_type"),
+    [
+        (80, 120, 100, "WARNING_THRESHOLD"),
+        (177, 218, 100, "WARNING_WORSENING"),
+        (50, 100, 150, "ALERT_RAPID_SPIKE"),
+        (180, 170, 100, "NONE"),
+        (60, 65, 100, "NONE"),
+    ],
+)
+def test_predict_and_trigger_alert_types(current, projected, threshold, alert_type):
+    with (
+        patch("notifications.projection_trigger._LOADED_MODEL", None),
+        patch(
+            "notifications.projection_trigger._fetch_open_meteo_aqi_forecast",
+            return_value=projected,
+        ),
+    ):
+        res = predict_and_trigger(
+            0.0, 100.0, threshold_aqi=threshold, current_data=_current(current)
+        )
+    assert res is not None
+    assert res["alert_type"] == alert_type
+    assert res["triggered"] == (alert_type != "NONE")
+    if current >= threshold and alert_type == "NONE":
+        assert "stabil" not in res["message"]

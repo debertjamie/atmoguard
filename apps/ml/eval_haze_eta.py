@@ -157,12 +157,6 @@ if __name__ == "__main__":
 
     events = fetch_historical_events(sample_cases)
     metrics = evaluate_events(events)
-    print("Evaluation Metrics:", metrics)
-    print("backtest_haze_eta output:", backtest_haze_eta(events))
-
-if __name__ == "__main__":
-    events = fetch_historical_events(sample_cases)
-    metrics = evaluate_events(events)
 
     print("=== Evaluation Metrics ===")
     print(json.dumps(metrics, indent=2))
