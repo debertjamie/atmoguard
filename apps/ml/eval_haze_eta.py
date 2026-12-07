@@ -3,7 +3,6 @@ import math
 import statistics
 
 import requests
-
 from haze_eta import backtest_haze_eta, estimate_haze_eta
 
 
@@ -107,7 +106,7 @@ if __name__ == "__main__":
             "target_lat": 0.5071,
             "target_lon": 101.4478,
             "actual_eta_hours": 8.0,
-            "actual_eta_source": "Catatan evaluasi historis kabut asap Riau (2019-09-14) terhadap pusat kota Pekanbaru",
+            "actual_eta_source": "Estimated reference arrival time for Riau haze evaluation case (2019-09-14)",
         },
         {
             "label": "Sumsel 2019-09-21",
@@ -118,7 +117,7 @@ if __name__ == "__main__":
             "target_lat": -2.9761,
             "target_lon": 104.7754,
             "actual_eta_hours": 7.5,
-            "actual_eta_source": "Catatan evaluasi historis kabut asap Sumsel (2019-09-21) terhadap Palembang",
+            "actual_eta_source": "Estimated reference arrival time for Sumsel haze evaluation case (2019-09-21)",
         },
         {
             "label": "Kalteng 2019-09-15",
@@ -129,7 +128,7 @@ if __name__ == "__main__":
             "target_lat": -2.2136,
             "target_lon": 113.9108,
             "actual_eta_hours": 6.0,
-            "actual_eta_source": "Catatan evaluasi historis kabut asap Kalteng (2019-09-15) terhadap Palangka Raya",
+            "actual_eta_source": "Estimated reference arrival time for Kalteng haze evaluation case (2019-09-15)",
         },
         {
             "label": "Kalbar 2019-08-18",
@@ -140,7 +139,7 @@ if __name__ == "__main__":
             "target_lat": -0.0263,
             "target_lon": 109.3425,
             "actual_eta_hours": 16.5,
-            "actual_eta_source": "Catatan evaluasi historis kabut asap Kalbar (2019-08-18) terhadap Pontianak",
+            "actual_eta_source": "Estimated reference arrival time for Kalbar haze evaluation case (2019-08-18)",
         },
         {
             "label": "Jambi 2023-10-02",
@@ -151,16 +150,10 @@ if __name__ == "__main__":
             "target_lat": -1.6101,
             "target_lon": 103.6131,
             "actual_eta_hours": 11.0,
-            "actual_eta_source": "Catatan evaluasi historis kabut asap Jambi (2023-10-02) terhadap Kota Jambi",
+            "actual_eta_source": "Estimated reference arrival time for Jambi haze evaluation case (2023-10-02)",
         },
     ]
 
-    events = fetch_historical_events(sample_cases)
-    metrics = evaluate_events(events)
-    print("Evaluation Metrics:", metrics)
-    print("backtest_haze_eta output:", backtest_haze_eta(events))
-
-if __name__ == "__main__":
     events = fetch_historical_events(sample_cases)
     metrics = evaluate_events(events)
 

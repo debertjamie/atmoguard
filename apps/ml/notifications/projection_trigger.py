@@ -104,7 +104,7 @@ def predict_and_trigger(
         projection_source = "mlr_model"
     else:
         raw_time = (
-            current_data.get("Waktu")
+            current_data.get("Waktu") or pd.Timestamp.now(tz="UTC").floor("h")
             if isinstance(current_data, dict)
             else current_data["Waktu"]
             if "Waktu" in current_data
@@ -130,7 +130,7 @@ def predict_and_trigger(
 
     triggered = False
     alert_type = "NONE"
-    message = "Kondisi udara stabil. Tidak ada notifikasi yang dipicu."
+    message = "Tidak ada perubahan yang perlu diperingatkan."
 
     if projected_aqi >= threshold_aqi and current_aqi < threshold_aqi:
         triggered = True

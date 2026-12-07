@@ -244,3 +244,81 @@ def test_haze_eta_close_hotspot():
     assert (
         res["message"] == "Titik panas berada sangat dekat. Asap bisa tiba kapan saja."
     )
+
+
+@patch(
+    "notifications.projection_trigger._fetch_open_meteo_aqi_forecast", return_value=120
+)
+def test_predict_and_trigger_warning_threshold(mock_forecast):
+    from notifications.projection_trigger import predict_and_trigger
+
+    current_data = {
+        "AQI_US": 80,
+        "PM2.5 (µg/m³)": 20.0,
+        "PM10 (µg/m³)": 35.0,
+        "O3 (µg/m³)": 40.0,
+        "CO2 (ppm)": 420.0,
+    }
+    res = predict_and_trigger(
+        lat=-6.2088,
+        lon=106.8456,
+        forecast_hours=3,
+        threshold_aqi=100,
+        current_data=current_data,
+    )
+    assert res is not None
+    assert res["triggered"] is True
+    assert res["alert_type"] == "WARNING_THRESHOLD"
+    assert mock_forecast.call_count == 1
+
+
+@patch(
+    "notifications.projection_trigger._fetch_open_meteo_aqi_forecast", return_value=218
+)
+def test_predict_and_trigger_warning_worsening(mock_forecast):
+    from notifications.projection_trigger import predict_and_trigger
+
+    current_data = {
+        "AQI_US": 177,
+        "PM2.5 (µg/m³)": 70.0,
+        "PM10 (µg/m³)": 90.0,
+        "O3 (µg/m³)": 50.0,
+        "CO2 (ppm)": 450.0,
+    }
+    res = predict_and_trigger(
+        lat=-6.2088,
+        lon=106.8456,
+        forecast_hours=3,
+        threshold_aqi=100,
+        current_data=current_data,
+    )
+    assert res is not None
+    assert res["triggered"] is True
+    assert res["alert_type"] == "WARNING_WORSENING"
+    assert mock_forecast.call_count == 1
+
+
+@patch(
+    "notifications.projection_trigger._fetch_open_meteo_aqi_forecast", return_value=100
+)
+def test_predict_and_trigger_rapid_spike(mock_forecast):
+    from notifications.projection_trigger import predict_and_trigger
+
+    current_data = {
+        "AQI_US": 50,
+        "PM2.5 (µg/m³)": 12.0,
+        "PM10 (µg/m³)": 20.0,
+        "O3 (µg/m³)": 30.0,
+        "CO2 (ppm)": 410.0,
+    }
+    res = predict_and_trigger(
+        lat=-6.2088,
+        lon=106.8456,
+        forecast_hours=3,
+        threshold_aqi=150,
+        current_data=current_data,
+    )
+    assert res is not None
+    assert res["triggered"] is True
+    assert res["alert_type"] == "ALERT_RAPID_SPIKE"
+    assert mock_forecast.call_count == 1
