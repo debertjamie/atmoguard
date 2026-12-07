@@ -2,11 +2,16 @@ import { verifyWebhook } from "@clerk/backend/webhooks";
 import { Router } from "express";
 import {
   AddFavoriteBodySchema,
+  AdminReportsQuerySchema,
+  type AdminReportsResponse,
+  type AdminSheltersResponse,
   type AdminSourcesResponse,
   AqiHistoryQuerySchema,
   type AqiHistoryResponse,
   type CreateCheckin,
   CreateCheckinSchema,
+  type CreateReportBody,
+  CreateReportBodySchema,
   CurrentAqiQuerySchema,
   type DeletePushSubscriptionBody,
   DeletePushSubscriptionBodySchema,
@@ -21,6 +26,7 @@ import {
   LocationIdParamSchema,
   LocationSearchQuerySchema,
   type LocationSearchResponse,
+  type NearbyReportsResponse,
   PlanQuerySchema,
   type PlanResponse,
   type PushSubscriptionBody,
@@ -30,7 +36,12 @@ import {
   type RealtimeNegotiateResponse,
   RecommendationQuerySchema,
   type RecommendationResponse,
+  type ReviewReportBody,
+  ReviewReportBodySchema,
   type SchoolStatusResponse,
+  type ShelterBody,
+  ShelterBodySchema,
+  type SheltersResponse,
   type UpdateProfileBody,
   UpdateProfileBodySchema,
   type WeeklyReportResponse,
@@ -83,6 +94,17 @@ import {
   removeFavorite,
   updateProfile,
 } from "../services/meService";
+import {
+  adminListReports,
+  adminListShelters,
+  createReport,
+  createShelter,
+  deleteShelter,
+  listNearbyReports,
+  listNearbyShelters,
+  reviewReport,
+  updateShelter,
+} from "../services/communityService";
 
 export function createV1Router(verifyToken?: TokenVerifier) {
   const router = Router();
@@ -520,6 +542,120 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       );
     }
   });
+
+  // --- Laporan asap warga (FR13) dan tempat udara bersih (FR15) ---
+
+  router.get(
+    "/shelters",
+    edgeCache(300, 600),
+    validateQuery(CurrentAqiQuerySchema),
+    async (_req, res) => {
+      const { lat, lon } = res.locals.query as { lat: number; lon: number };
+      const body: SheltersResponse = { shelters: await listNearbyShelters(lat, lon) };
+      return res.json(body);
+    },
+  );
+
+  router.post(
+    "/reports",
+    authRateLimiter,
+    requireAuth,
+    validateBody(CreateReportBodySchema),
+    async (req: AuthenticatedRequest, res) => {
+      const body = res.locals.body as CreateReportBody;
+      return res.status(201).json(await createReport(req.user!.id, body));
+    },
+  );
+
+  router.get(
+    "/reports",
+    edgeCache(120, 300),
+    validateQuery(CurrentAqiQuerySchema),
+    async (_req, res) => {
+      const { lat, lon } = res.locals.query as { lat: number; lon: number };
+      const body: NearbyReportsResponse = { reports: await listNearbyReports(lat, lon) };
+      return res.json(body);
+    },
+  );
+
+  router.get(
+    "/admin/reports",
+    authRateLimiter,
+    requireAuth,
+    requireRole("admin"),
+    validateQuery(AdminReportsQuerySchema),
+    async (_req, res) => {
+      const { status } = res.locals.query as { status: AdminReportsResponse["reports"][number]["status"] };
+      const body: AdminReportsResponse = { reports: await adminListReports(status) };
+      return res.json(body);
+    },
+  );
+
+  router.patch(
+    "/admin/reports/:id",
+    authRateLimiter,
+    requireAuth,
+    requireRole("admin"),
+    validateParams(IdParamSchema),
+    validateBody(ReviewReportBodySchema),
+    async (req: AuthenticatedRequest, res) => {
+      const { id } = res.locals.params as { id: number };
+      const { status } = res.locals.body as ReviewReportBody;
+      const report = await reviewReport(id, status, req.user!.id);
+      if (!report) return sendError(res, 404, "NOT_FOUND", "Laporan tidak ditemukan");
+      return res.json(report);
+    },
+  );
+
+  router.get(
+    "/admin/shelters",
+    authRateLimiter,
+    requireAuth,
+    requireRole("admin"),
+    async (_req, res) => {
+      const body: AdminSheltersResponse = { shelters: await adminListShelters() };
+      return res.json(body);
+    },
+  );
+
+  router.post(
+    "/admin/shelters",
+    authRateLimiter,
+    requireAuth,
+    requireRole("admin"),
+    validateBody(ShelterBodySchema),
+    async (_req, res) => {
+      return res.status(201).json(await createShelter(res.locals.body as ShelterBody));
+    },
+  );
+
+  router.patch(
+    "/admin/shelters/:id",
+    authRateLimiter,
+    requireAuth,
+    requireRole("admin"),
+    validateParams(IdParamSchema),
+    validateBody(ShelterBodySchema.partial()),
+    async (_req, res) => {
+      const { id } = res.locals.params as { id: number };
+      const shelter = await updateShelter(id, res.locals.body as Partial<ShelterBody>);
+      if (!shelter) return sendError(res, 404, "NOT_FOUND", "Tempat tidak ditemukan");
+      return res.json(shelter);
+    },
+  );
+
+  router.delete(
+    "/admin/shelters/:id",
+    authRateLimiter,
+    requireAuth,
+    requireRole("admin"),
+    validateParams(IdParamSchema),
+    async (_req, res) => {
+      const { id } = res.locals.params as { id: number };
+      if (!(await deleteShelter(id))) return sendError(res, 404, "NOT_FOUND", "Tempat tidak ditemukan");
+      return res.status(204).send();
+    },
+  );
 
   // --- Admin Endpoints ---
 
