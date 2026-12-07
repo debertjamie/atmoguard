@@ -489,6 +489,7 @@ export type ShelterBody = z.infer<typeof ShelterBodySchema>;
 export const AdminSheltersResponseSchema = z.object({
   shelters: z.array(ShelterSchema),
 });
+export type AdminSheltersResponse = z.infer<typeof AdminSheltersResponseSchema>;
 
 // --- FR13: laporan asap dari warga (tanpa foto dulu), diperiksa admin sebelum tampil ---
 
@@ -531,6 +532,7 @@ export type NearbyReport = z.infer<typeof NearbyReportSchema>;
 export const NearbyReportsResponseSchema = z.object({
   reports: z.array(NearbyReportSchema),
 });
+export type NearbyReportsResponse = z.infer<typeof NearbyReportsResponseSchema>;
 
 export const AdminReportsQuerySchema = z.object({
   status: ReportStatusSchema.default("pending"),
@@ -539,10 +541,12 @@ export const AdminReportsQuerySchema = z.object({
 export const AdminReportsResponseSchema = z.object({
   reports: z.array(CitizenReportSchema),
 });
+export type AdminReportsResponse = z.infer<typeof AdminReportsResponseSchema>;
 
 export const ReviewReportBodySchema = z.object({
   status: z.enum(["verified", "rejected"]),
 });
+export type ReviewReportBody = z.infer<typeof ReviewReportBodySchema>;
 
 // --- Pengambilan data udara (ingestion) untuk panel admin ---
 

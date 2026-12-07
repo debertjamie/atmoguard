@@ -109,55 +109,60 @@ export type Database = {
       }
       citizen_reports: {
         Row: {
-          ai_haze_score: number | null
-          geom: unknown
-          photo_blob: string
+          burning_smell: boolean
+          clerk_user_id: string
+          haze: string
+          idempotency_key: string
+          lat: number
+          lon: number
+          note: string | null
           report_id: number
           reported_at: string
-          smell: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
           status: string
-          user_id: number
-          visibility: string | null
+          visibility: string
         }
         ComputedFields: never
         Insert: {
-          ai_haze_score?: number | null
-          geom: unknown
-          photo_blob: string
+          burning_smell: boolean
+          clerk_user_id: string
+          haze: string
+          idempotency_key: string
+          lat: number
+          lon: number
+          note?: string | null
           report_id?: number
           reported_at?: string
-          smell?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           status?: string
-          user_id: number
-          visibility?: string | null
+          visibility: string
         }
         Update: {
-          ai_haze_score?: number | null
-          geom?: unknown
-          photo_blob?: string
+          burning_smell?: boolean
+          clerk_user_id?: string
+          haze?: string
+          idempotency_key?: string
+          lat?: number
+          lon?: number
+          note?: string | null
           report_id?: number
           reported_at?: string
-          smell?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           status?: string
-          user_id?: number
-          visibility?: string | null
+          visibility?: string
         }
-        Relationships: [
-          {
-            foreignKeyName: "citizen_reports_user_id_fkey"
-            columns: ["user_id"]
-            isOneToOne: false
-            referencedRelation: "users"
-            referencedColumns: ["user_id"]
-          },
-        ]
+        Relationships: []
       }
       clean_air_places: {
         Row: {
           active_during_haze: boolean
           created_at: string
-          geom: unknown
           hours: string | null
+          lat: number
+          lon: number
           name: string
           place_id: number
           type: string
@@ -167,8 +172,9 @@ export type Database = {
         Insert: {
           active_during_haze?: boolean
           created_at?: string
-          geom: unknown
           hours?: string | null
+          lat: number
+          lon: number
           name: string
           place_id?: number
           type: string
@@ -177,8 +183,9 @@ export type Database = {
         Update: {
           active_during_haze?: boolean
           created_at?: string
-          geom?: unknown
           hours?: string | null
+          lat?: number
+          lon?: number
           name?: string
           place_id?: number
           type?: string

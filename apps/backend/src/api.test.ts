@@ -2,10 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import {
+  AdminReportsResponseSchema,
+  AdminSheltersResponseSchema,
   AdminSourcesResponseSchema,
   ApiErrorSchema,
   AqiReadingSchema,
   CheckinRecordSchema,
+  CitizenReportSchema,
   CurrentAqiResponseSchema,
   FavoriteSchema,
   FavoritesResponseSchema,
@@ -14,11 +17,14 @@ import {
   HazeResponseSchema,
   HealthResponseSchema,
   LocationSearchResponseSchema,
+  NearbyReportsResponseSchema,
   PersonalThresholdResponseSchema,
   PlanResponseSchema,
   ProfileSchema,
   RecommendationResponseSchema,
   SchoolStatusResponseSchema,
+  SheltersResponseSchema,
+  ShelterSchema,
 } from "@atmoguard/shared";
 import { createApp } from "./app";
 import {
@@ -31,6 +37,7 @@ import {
 } from "./ingestion/openMeteo";
 import { resetCheckinStoreForTest } from "./services/checkinService";
 import { resetMeStoreForTest } from "./services/meService";
+import { resetCommunityStoreForTest } from "./services/communityService";
 import { resetPushStoreForTest, runAirAlerts, type StoredSubscription } from "./services/pushService";
 import { decryptPii, encryptPii } from "./utils/crypto";
 
@@ -39,6 +46,7 @@ async function withServer(fn: (baseUrl: string) => Promise<void>) {
   resetCheckinStoreForTest();
   resetIngestionStoreForTest();
   resetPushStoreForTest();
+  resetCommunityStoreForTest();
   const app = createApp({
     verifyToken: async (token) => {
       if (token === "valid-token") {
@@ -563,5 +571,101 @@ test("runAirAlerts sends once per day and category, respects thresholds, and dro
     // Data lebih dari 3 jam tidak memicu peringatan.
     const old = await runAirAlerts(send, read, now + 24 * 60 * 60_000);
     assert.equal(old.sent, 0);
+  });
+});
+
+const ADMIN_HEADERS = { Authorization: "Bearer admin-token", "Content-Type": "application/json" };
+const USER_HEADERS = { Authorization: "Bearer valid-token", "Content-Type": "application/json" };
+
+test("Haze reports: one report per idempotency key, public only after admin review, without exact point", async () => {
+  await withServer(async (baseUrl) => {
+    const body = {
+      lat: -2.21,
+      lon: 113.92,
+      haze: "thick",
+      visibility: "reduced",
+      burningSmell: true,
+      note: "Di depan rumah",
+      idempotencyKey: "k-1",
+    };
+    const anon = await fetch(`${baseUrl}/api/v1/reports`, { method: "POST", body: JSON.stringify(body) });
+    assert.equal(anon.status, 401);
+
+    const first = await fetch(`${baseUrl}/api/v1/reports`, { method: "POST", headers: USER_HEADERS, body: JSON.stringify(body) });
+    assert.equal(first.status, 201);
+    const created = CitizenReportSchema.parse(await first.json());
+    assert.equal(created.status, "pending");
+    const again = await fetch(`${baseUrl}/api/v1/reports`, { method: "POST", headers: USER_HEADERS, body: JSON.stringify(body) });
+    assert.equal((await again.json()).id, created.id);
+
+    const nearby = async () =>
+      NearbyReportsResponseSchema.parse(await (await fetch(`${baseUrl}/api/v1/reports?lat=-2.2&lon=113.9`)).json()).reports;
+    assert.equal((await nearby()).length, 0);
+
+    const notAdmin = await fetch(`${baseUrl}/api/v1/admin/reports`, { headers: USER_HEADERS });
+    assert.equal(notAdmin.status, 403);
+    const pending = AdminReportsResponseSchema.parse(
+      await (await fetch(`${baseUrl}/api/v1/admin/reports`, { headers: ADMIN_HEADERS })).json(),
+    );
+    assert.deepEqual(pending.reports.map((r) => r.id), [created.id]);
+
+    const review = await fetch(`${baseUrl}/api/v1/admin/reports/${created.id}`, {
+      method: "PATCH",
+      headers: ADMIN_HEADERS,
+      body: JSON.stringify({ status: "verified" }),
+    });
+    assert.equal(review.status, 200);
+    const missing = await fetch(`${baseUrl}/api/v1/admin/reports/999`, {
+      method: "PATCH",
+      headers: ADMIN_HEADERS,
+      body: JSON.stringify({ status: "verified" }),
+    });
+    assert.equal(missing.status, 404);
+
+    const [shown] = await nearby();
+    assert.equal(shown!.id, created.id);
+    assert.equal("lat" in shown!, false);
+    assert.equal("note" in shown!, false);
+    // Jauh dari laporan (Jakarta), tidak ikut tampil.
+    const far = await (await fetch(`${baseUrl}/api/v1/reports?lat=-6.2&lon=106.8`)).json();
+    assert.equal(far.reports.length, 0);
+  });
+});
+
+test("Clean air places: admin manages them, public list shows only nearby places, nearest first", async () => {
+  await withServer(async (baseUrl) => {
+    const place = (name: string, lat: number, lon: number) => ({
+      name,
+      type: "library",
+      hours: null,
+      lat,
+      lon,
+      activeDuringHaze: true,
+    });
+    const add = (body: object) =>
+      fetch(`${baseUrl}/api/v1/admin/shelters`, { method: "POST", headers: ADMIN_HEADERS, body: JSON.stringify(body) });
+
+    assert.equal((await fetch(`${baseUrl}/api/v1/admin/shelters`, { method: "POST", headers: USER_HEADERS, body: "{}" })).status, 403);
+    assert.equal((await add({ name: "" })).status, 400);
+    const far = ShelterSchema.parse(await (await add(place("Jauh", -2.3, 113.95))).json());
+    const near = ShelterSchema.parse(await (await add(place("Dekat", -2.21, 113.92))).json());
+    await add(place("Jakarta", -6.2, 106.8));
+
+    const list = SheltersResponseSchema.parse(await (await fetch(`${baseUrl}/api/v1/shelters?lat=-2.2&lon=113.9`)).json());
+    assert.deepEqual(list.shelters.map((s) => s.name), ["Dekat", "Jauh"]);
+
+    const updated = await fetch(`${baseUrl}/api/v1/admin/shelters/${near.id}`, {
+      method: "PATCH",
+      headers: ADMIN_HEADERS,
+      body: JSON.stringify({ activeDuringHaze: false }),
+    });
+    assert.equal((await updated.json()).activeDuringHaze, false);
+
+    assert.equal((await fetch(`${baseUrl}/api/v1/admin/shelters/${far.id}`, { method: "DELETE", headers: ADMIN_HEADERS })).status, 204);
+    assert.equal((await fetch(`${baseUrl}/api/v1/admin/shelters/${far.id}`, { method: "DELETE", headers: ADMIN_HEADERS })).status, 404);
+    const all = AdminSheltersResponseSchema.parse(
+      await (await fetch(`${baseUrl}/api/v1/admin/shelters`, { headers: ADMIN_HEADERS })).json(),
+    );
+    assert.deepEqual(all.shelters.map((s) => s.name).sort(), ["Dekat", "Jakarta"]);
   });
 });
