@@ -30,7 +30,9 @@ jobs:
       pull-requests: write
     strategy:
       matrix:
-        env: [staging, production]
+        # production belum disiapkan (belum ada vars di environment production-plan dan
+        # infra/env/prod.bicepparam), tambahkan kembali setelah keduanya ada.
+        env: [staging]
     environment: ${{ matrix.env }}-plan   # environment tanpa approval, hanya berisi vars
     steps:
       - uses: actions/checkout@v5
