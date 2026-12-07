@@ -12,7 +12,7 @@ import {
   WindIcon,
 } from "@/components/icons";
 import { MegaMendung } from "@/components/MegaMendung";
-import { Skeleton, StateMessage } from "@/components/ui";
+import { Skeleton, SlowNotice, StateMessage } from "@/components/ui";
 import { useActiveLocation } from "@/lib/activeLocation";
 import { errorMessage } from "@/lib/api";
 import { aqiColor, aqiInfo } from "@/lib/aqi";
@@ -188,19 +188,6 @@ export function HomePage() {
 }
 
 /** Muncul kalau data belum datang setelah lima detik. */
-function SlowNotice() {
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setSlow(true), 5000);
-    return () => clearTimeout(timer);
-  }, []);
-  return (
-    <p role="status" className="mt-4 text-lg">
-      {slow && "Server sedang lambat. Mohon tunggu sebentar."}
-    </p>
-  );
-}
-
 /** Satu batang per hari kalender WIB; hari tanpa data tetap punya tempat. */
 export function WeekBars({ points }: { points: { at: string; aqi: number }[] }) {
   const max = new Map<string, number>();
