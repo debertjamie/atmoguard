@@ -7,6 +7,10 @@ import {
   type Location,
 } from "@atmoguard/shared";
 import { getSupabaseClient, isSupabaseConfigured } from "../config/supabase";
+import {
+  getIngestedHistory,
+  getIngestedReading,
+} from "../ingestion/openMeteo";
 
 const FALLBACK_LOCATIONS: Location[] = fixtures.fixtureLocations;
 
@@ -136,9 +140,41 @@ export async function findNearestLocationRepo(
   return { location: nearest, distanceKm: minDistance };
 }
 
+/** Semua kota di tabel `locations`. Tanpa Supabase: kota contoh (fixtures). */
+export async function listLocationsRepo(): Promise<Location[]> {
+  if (!isSupabaseConfigured()) return FALLBACK_LOCATIONS;
+  const { data, error } = await getSupabaseClient()
+    .from("locations")
+    .select("location_id, nama_kota, provinsi, latitude, longitude")
+    .order("location_id");
+  // Jangan jatuh ke fixtures di sini: ID-nya berbeda dengan tabel, data kota bisa tertukar.
+  if (error || !data) throw new Error(`Gagal membaca daftar kota: ${error?.message}`);
+  return data.map((row) => ({
+    id: row.location_id,
+    name: row.nama_kota,
+    slug: slugify(row.nama_kota),
+    province: row.provinsi,
+    lat: row.latitude,
+    lon: row.longitude,
+  }));
+}
+
 export async function getLatestReadingRepo(
   locationId: number,
 ): Promise<AqiReading> {
+  // Salinan di memori bisa lebih lengkap (NO2, SO2, CO) atau lebih lama dari tabel bila ada beberapa replika.
+  const ingested = getIngestedReading(locationId);
+  const stored = await getStoredReading(locationId);
+  if (ingested && (!stored || ingested.observedAt >= stored.observedAt)) return ingested;
+  if (stored) return stored;
+
+  return {
+    ...fixtures.fixtureCurrentAqi.reading,
+    locationId,
+  };
+}
+
+async function getStoredReading(locationId: number): Promise<AqiReading | null> {
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
@@ -176,11 +212,7 @@ export async function getLatestReadingRepo(
       };
     }
   }
-
-  return {
-    ...fixtures.fixtureCurrentAqi.reading,
-    locationId,
-  };
+  return null;
 }
 
 export async function getAqiHistoryRepo(
@@ -205,6 +237,10 @@ export async function getAqiHistoryRepo(
       }));
     }
   }
+
+  // Tabel lebih lengkap. Memori hanya berisi jam sejak API terakhir menyala.
+  const ingested = getIngestedHistory(locationId, hours);
+  if (ingested && ingested.length > 0) return ingested;
 
   return [
     {

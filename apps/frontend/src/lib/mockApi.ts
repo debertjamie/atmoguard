@@ -476,6 +476,17 @@ const handlers: Record<EndpointName, Handler> = {
     return updateItem<CitizenReport>(REPORT_KEY, seedReports, id(args, "id"), { status });
   },
 
+  adminSources: () => {
+    requireUser();
+    return { source: "open-meteo", cachedLocations: MOCK_LOCATIONS.length, lastRun: mockIngestRun };
+  },
+
+  adminIngest: () => {
+    requireUser();
+    mockIngestRun = { ranAt: iso(Date.now()), succeeded: MOCK_LOCATIONS.length, failed: 0, errors: [] };
+    return mockIngestRun;
+  },
+
   adminListShelters: () => {
     requireUser();
     return { shelters: readStore<Shelter>(SHELTER_KEY, seedShelters) };
@@ -501,6 +512,8 @@ const handlers: Record<EndpointName, Handler> = {
     writeStore(SHELTER_KEY, shelters.filter((s) => s.id !== id(args, "id")));
   },
 };
+
+let mockIngestRun: { ranAt: string; succeeded: number; failed: number; errors: string[] } | null = null;
 
 const NEAR_KM = 50;
 const REPORT_KEY = "atmoguard.mock.reports";

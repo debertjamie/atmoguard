@@ -2,6 +2,7 @@ import { verifyWebhook } from "@clerk/backend/webhooks";
 import { Router } from "express";
 import {
   AddFavoriteBodySchema,
+  type AdminSourcesResponse,
   AqiHistoryQuerySchema,
   type AqiHistoryResponse,
   type CreateCheckin,
@@ -39,9 +40,15 @@ import {
   findNearestLocationRepo,
   getAqiHistoryRepo,
   getLatestReadingRepo,
+  listLocationsRepo,
   searchLocationsRepo,
 } from "../db/aqiRepo";
 import { ensureUserByClerkId } from "../db/userRepo";
+import {
+  getIngestedForecast,
+  getIngestionStatus,
+  ingestLocations,
+} from "../ingestion/openMeteo";
 import {
   type AuthenticatedRequest,
   createAuthMiddleware,
@@ -179,7 +186,8 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       if (!location) {
         return sendError(res, 404, "NOT_FOUND", "Lokasi tidak ditemukan");
       }
-      const body: ForecastResponse = {
+      const ingestedForecast = getIngestedForecast(locationId);
+      const body: ForecastResponse = ingestedForecast ?? {
         ...fixtures.fixtureForecast,
         locationId,
       };
@@ -510,6 +518,44 @@ export function createV1Router(verifyToken?: TokenVerifier) {
         "UNAUTHORIZED",
         "Invalid Clerk webhook signature",
       );
+    }
+  });
+
+  // --- Admin Endpoints ---
+
+  router.get(
+    "/admin/sources",
+    authRateLimiter,
+    requireAuth,
+    requireRole("admin"),
+    (_req, res) => {
+      const body: AdminSourcesResponse = getIngestionStatus();
+      return res.json(body);
+    },
+  );
+
+  router.post(
+    "/admin/ingest",
+    authRateLimiter,
+    requireAuth,
+    requireRole("admin"),
+    async (_req, res) => {
+      try {
+        return res.json(await ingestLocations(await listLocationsRepo()));
+      } catch (err) {
+        console.error("Ingestion gagal", err);
+        return sendError(res, 500, "INTERNAL", "Gagal mengambil data udara");
+      }
+    },
+  );
+
+  // Dipanggil setiap jam oleh .github/workflows/air-alerts.yml, sebelum /internal/air-alerts.
+  router.post("/internal/ingest", authRateLimiter, requireCronSecret, async (_req, res) => {
+    try {
+      return res.json(await ingestLocations(await listLocationsRepo()));
+    } catch (err) {
+      console.error("Ingestion gagal", err);
+      return sendError(res, 500, "INTERNAL", "Gagal mengambil data udara");
     }
   });
 

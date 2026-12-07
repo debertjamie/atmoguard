@@ -2,11 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import {
+  AdminSourcesResponseSchema,
   ApiErrorSchema,
+  AqiReadingSchema,
   CheckinRecordSchema,
   CurrentAqiResponseSchema,
   FavoriteSchema,
   FavoritesResponseSchema,
+  fixtures,
   ForecastResponseSchema,
   HazeResponseSchema,
   HealthResponseSchema,
@@ -18,6 +21,13 @@ import {
   SchoolStatusResponseSchema,
 } from "@atmoguard/shared";
 import { createApp } from "./app";
+import {
+  getIngestedForecast,
+  getIngestedReading,
+  ingestLocation,
+  ingestLocations,
+  resetIngestionStoreForTest,
+} from "./ingestion/openMeteo";
 import { resetCheckinStoreForTest } from "./services/checkinService";
 import { resetMeStoreForTest } from "./services/meService";
 import { resetPushStoreForTest, runAirAlerts, type StoredSubscription } from "./services/pushService";
@@ -26,6 +36,7 @@ import { decryptPii, encryptPii } from "./utils/crypto";
 async function withServer(fn: (baseUrl: string) => Promise<void>) {
   resetMeStoreForTest();
   resetCheckinStoreForTest();
+  resetIngestionStoreForTest();
   resetPushStoreForTest();
   const app = createApp({
     verifyToken: async (token) => {
@@ -34,6 +45,9 @@ async function withServer(fn: (baseUrl: string) => Promise<void>) {
       }
       if (token === "school-admin-token") {
         return { id: "admin-1", email: "kepsek@example.com", role: "school_admin" };
+      }
+      if (token === "admin-token") {
+        return { id: "sys-admin", email: "admin@example.com", role: "admin" };
       }
       return null;
     },
@@ -314,6 +328,111 @@ test("encryptPii and decryptPii round-trip WhatsApp numbers securely", () => {
   const encrypted = encryptPii(phone);
   assert.notEqual(encrypted, phone);
   assert.equal(decryptPii(encrypted), phone);
+});
+
+/** Jam UTC dalam format Open-Meteo (tanpa "Z"). */
+function omTime(ms: number) {
+  return new Date(ms).toISOString().slice(0, 16);
+}
+
+function openMeteoFetch(body: unknown): typeof fetch {
+  return async () =>
+    new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+}
+
+test("Open-Meteo ingestion populates live reading/forecast and admin endpoints enforce RBAC", async () => {
+  await withServer(async (baseUrl) => {
+    const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+    const mockFetch = openMeteoFetch({
+      current: {
+        time: omTime(hour),
+        us_aqi: 88,
+        pm2_5: 29.4,
+        pm10: 55.0,
+        ozone: 41.0,
+        nitrogen_dioxide: 22.0,
+        sulphur_dioxide: 5.0,
+        carbon_monoxide: 450.0,
+      },
+      hourly: {
+        // Satu jam yang sudah lewat, jam ini, jam berikutnya, dan satu jam tanpa data.
+        time: [omTime(hour - 3_600_000), omTime(hour), omTime(hour + 3_600_000), omTime(hour + 7_200_000)],
+        us_aqi: [70, 88, 94, null],
+        pm2_5: [20, 29.4, 32.0, null],
+      },
+    });
+
+    const { reading, forecast } = await ingestLocation(fixtures.fixtureLocations[0]!, mockFetch);
+    assert.equal(AqiReadingSchema.safeParse(reading).success, true);
+    assert.equal(ForecastResponseSchema.safeParse(forecast).success, true);
+    assert.equal(reading.aqi, 88);
+    // Jam yang lewat dan jam tanpa data tidak masuk prakiraan per jam.
+    assert.deepEqual(forecast.hourly.map((h) => h.aqi), [88, 94]);
+
+    const locRes = await fetch(`${baseUrl}/api/v1/aqi/locations/1`);
+    assert.equal(locRes.status, 200);
+    const locJson = await locRes.json();
+    assert.equal(locJson.reading.aqi, 88);
+    assert.equal(locJson.reading.stale, false);
+
+    const forecastRes = await fetch(`${baseUrl}/api/v1/forecast/1`);
+    assert.equal(forecastRes.status, 200);
+    const forecastJson = await forecastRes.json();
+    assert.equal(forecastJson.hourly[1].aqi, 94);
+
+    const forbiddenAdmin = await fetch(`${baseUrl}/api/v1/admin/sources`, {
+      headers: { Authorization: "Bearer valid-token" },
+    });
+    assert.equal(forbiddenAdmin.status, 403);
+
+    const okAdmin = await fetch(`${baseUrl}/api/v1/admin/sources`, {
+      headers: { Authorization: "Bearer admin-token" },
+    });
+    assert.equal(okAdmin.status, 200);
+    const adminJson = await okAdmin.json();
+    assert.equal(AdminSourcesResponseSchema.safeParse(adminJson).success, true);
+    assert.equal(adminJson.cachedLocations, 1);
+  });
+});
+
+test("Ingestion refuses a missing AQI instead of saving it as 0", async () => {
+  resetIngestionStoreForTest();
+  const location = fixtures.fixtureLocations[1]!;
+  const summary = await ingestLocations(
+    [location],
+    openMeteoFetch({ current: { time: omTime(Date.now()), us_aqi: null, pm2_5: 12 } }),
+  );
+  assert.equal(summary.failed, 1);
+  assert.match(summary.errors[0]!, /us_aqi/);
+  assert.equal(getIngestedReading(location.id), null);
+});
+
+test("Ingested readings turn stale after 3 hours and daily forecast follows WIB days", async () => {
+  resetIngestionStoreForTest();
+  const location = fixtures.fixtureLocations[2]!;
+  // 16.00 UTC = 23.00 WIB, 17.00 UTC = 00.00 WIB hari berikutnya.
+  const { forecast } = await ingestLocation(
+    location,
+    openMeteoFetch({
+      current: { time: "2026-12-06T16:00", us_aqi: 50 },
+      hourly: { time: ["2026-12-06T16:00", "2026-12-06T17:00"], us_aqi: [50, 120] },
+    }),
+  );
+  assert.deepEqual(
+    forecast.daily.map((d) => [d.date, d.aqiMax]),
+    [["2026-12-06", 50], ["2026-12-07", 120]],
+  );
+  const observed = Date.parse("2026-12-06T16:00:00Z");
+  assert.equal(getIngestedReading(location.id, observed + 60 * 60_000)!.stale, false);
+  assert.equal(getIngestedReading(location.id, observed + 4 * 60 * 60_000)!.stale, true);
+  assert.equal(getIngestedForecast(location.id, observed + 4 * 60 * 60_000), null);
+});
+
+test("Internal ingest endpoint needs the cron secret", async () => {
+  await withServer(async (baseUrl) => {
+    const res = await fetch(`${baseUrl}/api/v1/internal/ingest`, { method: "POST" });
+    assert.equal(res.status, 503); // CRON_SECRET belum diisi
+  });
 });
 
 const PUSH_HEADERS = { Authorization: "Bearer valid-token", "Content-Type": "application/json" };

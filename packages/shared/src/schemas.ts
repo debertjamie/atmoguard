@@ -543,3 +543,21 @@ export const AdminReportsResponseSchema = z.object({
 export const ReviewReportBodySchema = z.object({
   status: z.enum(["verified", "rejected"]),
 });
+
+// --- Pengambilan data udara (ingestion) untuk panel admin ---
+
+export const IngestionRunSchema = z.object({
+  ranAt: IsoDateTime,
+  succeeded: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  errors: z.array(z.string()),
+});
+export type IngestionRun = z.infer<typeof IngestionRunSchema>;
+
+export const AdminSourcesResponseSchema = z.object({
+  source: z.literal("open-meteo"),
+  /** Jumlah kota yang bacaannya tersimpan di memori replika API yang menjawab. */
+  cachedLocations: z.number().int().nonnegative(),
+  lastRun: IngestionRunSchema.nullable(),
+});
+export type AdminSourcesResponse = z.infer<typeof AdminSourcesResponseSchema>;
