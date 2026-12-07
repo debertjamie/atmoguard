@@ -14,11 +14,15 @@ import {
   type Shelter,
   type ShelterBody,
   type EndpointName,
+  type FamilyMember,
+  type FamilyMemberBody,
   type Favorite,
+  MAX_FAMILY_MEMBERS,
   type Location,
   type PlanResponse,
   type Profile,
   type RecommendationResponse,
+  type UpdateFamilyMemberBody,
   type UpdateProfileBody,
 } from "@atmoguard/shared";
 import { ApiRequestError } from "./apiError";
@@ -158,6 +162,7 @@ interface MockUser {
   profile: Profile;
   favoriteIds: number[];
   checkins?: number;
+  family?: (FamilyMemberBody & { id: number })[];
 }
 
 function readUser(): MockUser | null {
@@ -227,6 +232,17 @@ function favorite(locationId: number): Favorite {
 }
 
 const id = (args: Args, key: string) => Number(args.params?.[key]);
+
+function familyMember({ locationId, ...rest }: FamilyMemberBody & { id: number }): FamilyMember {
+  const f = favorite(locationId);
+  return { ...rest, location: f.location, current: f.current };
+}
+
+function ownFamilyMember(user: MockUser, memberId: number) {
+  const member = user.family?.find((m) => m.id === memberId);
+  if (!member) throw new ApiRequestError(404, "NOT_FOUND", "Anggota keluarga tidak ditemukan");
+  return member;
+}
 
 /** Satu sekolah untuk setiap status: /sekolah/1 sampai /sekolah/4. */
 const SCHOOLS = [
@@ -354,6 +370,37 @@ const handlers: Record<EndpointName, Handler> = {
       throw new ApiRequestError(404, "NOT_FOUND", "Lokasi tidak ada di daftar favorit");
     }
     writeUser({ ...user, favoriteIds: user.favoriteIds.filter((f) => f !== locationId) });
+    return undefined;
+  },
+
+  listFamily: () => ({ members: (requireUser().family ?? []).map(familyMember) }),
+
+  addFamilyMember: ({ body }) => {
+    const user = requireUser();
+    const input = body as FamilyMemberBody;
+    const family = user.family ?? [];
+    if (family.length >= MAX_FAMILY_MEMBERS) {
+      throw new ApiRequestError(400, "BAD_REQUEST", `Maksimal ${MAX_FAMILY_MEMBERS} anggota keluarga`);
+    }
+    findLocation(input.locationId);
+    const member = { ...input, id: Math.max(0, ...family.map((m) => m.id)) + 1 };
+    writeUser({ ...user, family: [...family, member] });
+    return familyMember(member);
+  },
+
+  updateFamilyMember: (args) => {
+    const user = requireUser();
+    const patch = args.body as UpdateFamilyMemberBody;
+    const updated = { ...ownFamilyMember(user, id(args, "id")), ...patch };
+    findLocation(updated.locationId);
+    writeUser({ ...user, family: user.family!.map((m) => (m.id === updated.id ? updated : m)) });
+    return familyMember(updated);
+  },
+
+  removeFamilyMember: (args) => {
+    const user = requireUser();
+    const memberId = ownFamilyMember(user, id(args, "id")).id;
+    writeUser({ ...user, family: user.family!.filter((m) => m.id !== memberId) });
     return undefined;
   },
 

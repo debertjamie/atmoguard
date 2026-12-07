@@ -16,6 +16,9 @@ import {
   type DeletePushSubscriptionBody,
   DeletePushSubscriptionBodySchema,
   type CurrentAqiResponse,
+  type FamilyMemberBody,
+  FamilyMemberBodySchema,
+  type FamilyMembersResponse,
   type FavoritesResponse,
   fixtures,
   type ForecastResponse,
@@ -42,6 +45,8 @@ import {
   type ShelterBody,
   ShelterBodySchema,
   type SheltersResponse,
+  type UpdateFamilyMemberBody,
+  UpdateFamilyMemberBodySchema,
   type UpdateProfileBody,
   UpdateProfileBodySchema,
   type WeeklyReportResponse,
@@ -87,6 +92,12 @@ import {
   createCheckin,
   getPersonalThreshold,
 } from "../services/checkinService";
+import {
+  addFamilyMember,
+  listFamily,
+  removeFamilyMember,
+  updateFamilyMember,
+} from "../services/familyService";
 import {
   addFavorite,
   getFavorites,
@@ -297,6 +308,53 @@ export function createV1Router(verifyToken?: TokenVerifier) {
           "NOT_FOUND",
           "Lokasi tidak ada di daftar favorit",
         );
+      }
+      return res.status(204).send();
+    },
+  );
+
+  // --- FR14: mode keluarga ---
+
+  router.get("/me/family", authRateLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
+    const body: FamilyMembersResponse = { members: await listFamily(req.user!.id) };
+    return res.json(body);
+  });
+
+  router.post(
+    "/me/family",
+    authRateLimiter,
+    requireAuth,
+    validateBody(FamilyMemberBodySchema),
+    async (req: AuthenticatedRequest, res) => {
+      const result = await addFamilyMember(req.user!.id, res.locals.body as FamilyMemberBody);
+      if (!result.ok) return sendError(res, result.status, result.code, result.message);
+      return res.status(201).json(result.member);
+    },
+  );
+
+  router.patch(
+    "/me/family/:id",
+    authRateLimiter,
+    requireAuth,
+    validateParams(IdParamSchema),
+    validateBody(UpdateFamilyMemberBodySchema),
+    async (req: AuthenticatedRequest, res) => {
+      const { id } = res.locals.params as { id: number };
+      const result = await updateFamilyMember(req.user!.id, id, res.locals.body as UpdateFamilyMemberBody);
+      if (!result.ok) return sendError(res, result.status, result.code, result.message);
+      return res.json(result.member);
+    },
+  );
+
+  router.delete(
+    "/me/family/:id",
+    authRateLimiter,
+    requireAuth,
+    validateParams(IdParamSchema),
+    async (req: AuthenticatedRequest, res) => {
+      const { id } = res.locals.params as { id: number };
+      if (!(await removeFamilyMember(req.user!.id, id))) {
+        return sendError(res, 404, "NOT_FOUND", "Anggota keluarga tidak ditemukan");
       }
       return res.status(204).send();
     },

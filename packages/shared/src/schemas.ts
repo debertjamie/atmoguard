@@ -281,6 +281,42 @@ export const AddFavoriteBodySchema = z.object({
 });
 export type AddFavoriteBody = z.infer<typeof AddFavoriteBodySchema>;
 
+// --- FR14: mode keluarga, memantau kota anggota keluarga yang tinggal jauh ---
+
+/** Batas anggota per akun. */
+export const MAX_FAMILY_MEMBERS = 5;
+
+/** POST /api/v1/me/family. Kondisi dan batas peringatan milik anggota itu, bukan milik pengasuh. */
+export const FamilyMemberBodySchema = z.object({
+  /** Nama panggilan, dipakai di notifikasi dan pesan pengingat, mis. "Ibu" atau "Kakek Budi". */
+  name: z.string().trim().min(1).max(40),
+  locationId: z.number().int().positive(),
+  conditions: HealthConditionsSchema,
+  threshold: AlertThresholdSchema,
+});
+export type FamilyMemberBody = z.infer<typeof FamilyMemberBodySchema>;
+
+/** PATCH /api/v1/me/family/:id, boleh sebagian. */
+export const UpdateFamilyMemberBodySchema = FamilyMemberBodySchema.partial().refine(
+  (v) => Object.keys(v).length > 0,
+  { message: "Minimal satu field diubah" },
+);
+export type UpdateFamilyMemberBody = z.infer<typeof UpdateFamilyMemberBodySchema>;
+
+export const FamilyMemberSchema = FamilyMemberBodySchema.omit({ locationId: true }).extend({
+  id: z.number().int().positive(), // family_links.link_id
+  location: LocationSchema,
+  /** Ringkasan AQI terkini kota anggota, null jika kotanya belum punya data */
+  current: FavoriteSchema.shape.current,
+});
+export type FamilyMember = z.infer<typeof FamilyMemberSchema>;
+
+/** GET /api/v1/me/family */
+export const FamilyMembersResponseSchema = z.object({
+  members: z.array(FamilyMemberSchema).max(MAX_FAMILY_MEMBERS),
+});
+export type FamilyMembersResponse = z.infer<typeof FamilyMembersResponseSchema>;
+
 export const HealthResponseSchema = z.object({
   status: z.enum(["ok", "degraded"]),
   timestamp: IsoDateTime,

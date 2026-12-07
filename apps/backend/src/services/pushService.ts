@@ -9,6 +9,7 @@ import {
 import webpush from "web-push";
 import { getSupabaseClient, isSupabaseConfigured } from "../config/supabase";
 import { findLocationByIdRepo, getLatestReadingRepo } from "../db/aqiRepo";
+import { type FamilyAlertTarget, listFamilyAlertTargets, setFamilyAlertKey } from "./familyService";
 
 export interface StoredSubscription {
   endpoint: string;
@@ -197,30 +198,70 @@ function wibDate(time: number) {
 export interface AirAlertResult {
   subscriptions: number;
   sent: number;
+  /** Peringatan untuk anggota keluarga, ikut dihitung di `sent`. */
+  familySent: number;
   removed: number;
   failed: number;
+}
+
+type Delivery = "sent" | "removed" | "failed";
+
+async function deliver(send: PushSender, sub: StoredSubscription, payload: string): Promise<Delivery> {
+  try {
+    await send(sub, payload);
+    return "sent";
+  } catch (err) {
+    const status = (err as { statusCode?: number }).statusCode;
+    if (status === 404 || status === 410) {
+      // Langganan sudah dicabut di browser.
+      await removeEndpoint(sub.endpoint);
+      return "removed";
+    }
+    console.error("Gagal mengirim push", status, (err as Error).message);
+    return "failed";
+  }
+}
+
+function isFresh(reading: AqiReading, now: number) {
+  // Data lama (atau data contoh saat tabel kosong) tidak boleh memicu peringatan.
+  return !reading.stale && now - Date.parse(reading.observedAt) <= MAX_AGE_MS;
+}
+
+function reaches(category: AqiCategory, threshold: StoredSubscription["threshold"]) {
+  return AQI_CATEGORIES.indexOf(category) >= AQI_CATEGORIES.indexOf(threshold);
 }
 
 /**
  * Mengirim peringatan ke setiap browser yang kotanya melewati batas.
  * Satu peringatan per kota dan kategori setiap hari, dengan `tag` yang sama dengan peringatan di aplikasi
  * (apps/frontend/src/lib/alerts.ts) supaya notifikasinya tidak dobel.
+ * Setelah itu, peringatan mode keluarga dikirim ke semua browser milik pengasuhnya.
  */
 export async function runAirAlerts(
   send: PushSender = sendWebPush,
   read: AirReader = readAir,
   now = Date.now(),
+  family: () => Promise<FamilyAlertTarget[]> = listFamilyAlertTargets,
 ): Promise<AirAlertResult> {
   const subs = await listSubscriptions();
-  const result: AirAlertResult = { subscriptions: subs.length, sent: 0, removed: 0, failed: 0 };
+  const result: AirAlertResult = { subscriptions: subs.length, sent: 0, familySent: 0, removed: 0, failed: 0 };
+
+  // Kota yang sama cukup dibaca sekali untuk pengguna dan anggota keluarga.
+  const airByLocation = new Map<number, Awaited<ReturnType<AirReader>>>();
+  const readOnce = async (locationId: number) => {
+    if (!airByLocation.has(locationId)) airByLocation.set(locationId, await read(locationId));
+    return airByLocation.get(locationId)!;
+  };
+
+  // Langganan yang sudah dicabut tidak dicoba lagi di bagian mode keluarga.
+  const gone = new Set<string>();
 
   const byLocation = new Map<number, StoredSubscription[]>();
   for (const sub of subs) byLocation.set(sub.locationId, [...(byLocation.get(sub.locationId) ?? []), sub]);
 
   for (const [locationId, group] of byLocation) {
-    const { location, reading } = await read(locationId);
-    // Data lama (atau data contoh saat tabel kosong) tidak boleh memicu peringatan.
-    if (!location || reading.stale || now - Date.parse(reading.observedAt) > MAX_AGE_MS) continue;
+    const { location, reading } = await readOnce(locationId);
+    if (!location || !isFresh(reading, now)) continue;
 
     const category = categoryForAqi(reading.aqi);
     const key = `${wibDate(now)}-${locationId}-${category}`;
@@ -232,24 +273,44 @@ export async function runAirAlerts(
     });
 
     for (const sub of group) {
-      if (AQI_CATEGORIES.indexOf(category) < AQI_CATEGORIES.indexOf(sub.threshold)) continue;
-      if (sub.lastAlertKey === key) continue;
-      try {
-        await send(sub, payload);
-        await setLastAlertKey(sub.endpoint, key);
-        result.sent++;
-      } catch (err) {
-        const status = (err as { statusCode?: number }).statusCode;
-        if (status === 404 || status === 410) {
-          // Langganan sudah dicabut di browser.
-          await removeEndpoint(sub.endpoint);
-          result.removed++;
-        } else {
-          console.error("Gagal mengirim push", status, (err as Error).message);
-          result.failed++;
-        }
-      }
+      if (!reaches(category, sub.threshold) || sub.lastAlertKey === key) continue;
+      const outcome = await deliver(send, sub, payload);
+      result[outcome]++;
+      if (outcome === "sent") await setLastAlertKey(sub.endpoint, key);
+      if (outcome === "removed") gone.add(sub.endpoint);
     }
+  }
+
+  // Mode keluarga: peringatan dikirim ke pengasuh, batasnya milik anggota keluarga itu.
+  const subsByUser = new Map<string, StoredSubscription[]>();
+  for (const sub of subs) subsByUser.set(sub.clerkUserId, [...(subsByUser.get(sub.clerkUserId) ?? []), sub]);
+
+  for (const member of await family()) {
+    const targets = subsByUser.get(member.clerkUserId);
+    if (!targets) continue;
+    const { location, reading } = await readOnce(member.locationId);
+    if (!location || !isFresh(reading, now)) continue;
+    const category = categoryForAqi(reading.aqi);
+    const key = `${wibDate(now)}-family-${member.id}-${category}`;
+    if (!reaches(category, member.threshold) || member.lastAlertKey === key) continue;
+
+    const payload = JSON.stringify({
+      title: `Udara di kota ${member.name}: ${TEXT[category].label}`,
+      body: `${location.name}, AQI ${reading.aqi}. Ingatkan ${member.name} untuk menjaga diri.`,
+      tag: key,
+      url: "/keluarga",
+    });
+    let delivered = false;
+    for (const sub of targets.filter((s) => !gone.has(s.endpoint))) {
+      const outcome = await deliver(send, sub, payload);
+      result[outcome]++;
+      if (outcome === "sent") {
+        result.familySent++;
+        delivered = true;
+      }
+      if (outcome === "removed") gone.add(sub.endpoint);
+    }
+    if (delivered) await setFamilyAlertKey(member.id, key);
   }
   return result;
 }
