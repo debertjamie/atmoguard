@@ -133,6 +133,18 @@ export const endpoints = {
     params: IdParam("id"),
     response: null, // 204 No Content
   },
+  exportMe: {
+    method: "GET",
+    path: "/api/v1/me/export",
+    auth: "required",
+    response: s.UserExportResponseSchema,
+  },
+  deleteMe: {
+    method: "DELETE",
+    path: "/api/v1/me",
+    auth: "required",
+    response: s.DeleteAccountResponseSchema,
+  },
   haze: {
     method: "GET",
     path: "/api/v1/haze",

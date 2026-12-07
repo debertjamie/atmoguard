@@ -10,6 +10,7 @@ import {
   CheckinRecordSchema,
   CitizenReportSchema,
   CurrentAqiResponseSchema,
+  DeleteAccountResponseSchema,
   FavoriteSchema,
   FavoritesResponseSchema,
   fixtures,
@@ -25,6 +26,7 @@ import {
   SchoolStatusResponseSchema,
   SheltersResponseSchema,
   ShelterSchema,
+  UserExportResponseSchema,
 } from "@atmoguard/shared";
 import { createApp } from "./app";
 import {
@@ -846,5 +848,68 @@ test("runAirAlerts warns the caregiver once per day when a family member's city 
 
     aqiByCity[2] = 180; // Tidak sehat: Ibu dapat peringatan baru, Adik pertama kali.
     assert.equal((await runAirAlerts(send, read, now + 2 * 60 * 60_000)).familySent, 2);
+  });
+});
+
+test("UU PDP: export returns the account's data, delete removes it and leaves other accounts alone", async () => {
+  await withServer(async (baseUrl) => {
+    const post = (path: string, headers: Record<string, string>, body: unknown) =>
+      fetch(`${baseUrl}/api/v1${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+    const member = { name: "Ibu", locationId: 2, conditions: ["elderly"], threshold: "sensitive" };
+
+    assert.equal((await fetch(`${baseUrl}/api/v1/me/export`)).status, 401);
+    assert.equal((await fetch(`${baseUrl}/api/v1/me`, { method: "DELETE" })).status, 401);
+
+    await post("/me/favorites", USER_HEADERS, { locationId: 1 });
+    await post("/me/family", USER_HEADERS, member);
+    await post("/me/family", ADMIN_HEADERS, member);
+    await post("/me/checkins", USER_HEADERS, { locationId: 1, symptoms: ["sesak"], inhalerUsed: false });
+    await post("/reports", USER_HEADERS, {
+      lat: -2.21,
+      lon: 113.92,
+      haze: "thick",
+      visibility: "reduced",
+      burningSmell: true,
+      note: null,
+      idempotencyKey: "pdp-1",
+    });
+    await subscribe(baseUrl, "https://push.example/pdp");
+
+    const exported = await fetch(`${baseUrl}/api/v1/me/export`, { headers: USER_HEADERS });
+    assert.equal(exported.status, 200);
+    const data = UserExportResponseSchema.parse(await exported.json());
+    assert.equal(data.profile.email, "aufa@example.com");
+    assert.deepEqual(data.favorites.map((f) => f.location.id), [1]);
+    assert.equal(data.family.length, 1);
+    assert.equal(data.checkins.length, 1);
+    assert.equal(data.reports.length, 1);
+
+    const deleted = await fetch(`${baseUrl}/api/v1/me`, { method: "DELETE", headers: USER_HEADERS });
+    assert.equal(deleted.status, 200);
+    assert.equal(DeleteAccountResponseSchema.safeParse(await deleted.json()).success, true);
+
+    const after = UserExportResponseSchema.parse(
+      await (await fetch(`${baseUrl}/api/v1/me/export`, { headers: USER_HEADERS })).json(),
+    );
+    assert.equal(after.profile.onboarded, false);
+    assert.deepEqual([after.favorites, after.family, after.checkins, after.reports], [[], [], [], []]);
+    // Langganan Web Push ikut terhapus, jadi tidak ada lagi yang dibaca atau dikirimi.
+    const alerts = await runAirAlerts(
+      async () => assert.fail("tidak boleh mengirim"),
+      async () => assert.fail("tidak boleh membaca"),
+      Date.now(),
+    );
+    assert.equal(alerts.subscriptions, 0);
+
+    const adminFamily = await (await fetch(`${baseUrl}/api/v1/me/family`, { headers: ADMIN_HEADERS })).json();
+    assert.equal(adminFamily.members.length, 1);
+  });
+});
+
+test("GET /api/v1/health reports db and cache checks", async () => {
+  await withServer(async (baseUrl) => {
+    const json = HealthResponseSchema.parse(await (await fetch(`${baseUrl}/api/v1/health`)).json());
+    assert.deepEqual(json.checks, { db: true, cache: true });
+    assert.equal(json.status, "ok");
   });
 });

@@ -404,6 +404,25 @@ const handlers: Record<EndpointName, Handler> = {
     return undefined;
   },
 
+  // Mock hanya menghitung catatan gejala dan tidak mencatat pemilik laporan, jadi keduanya kosong.
+  exportMe: () => {
+    const user = requireUser();
+    return {
+      exportedAt: iso(Date.now()),
+      profile: user.profile,
+      favorites: user.favoriteIds.map(favorite),
+      family: (user.family ?? []).map(familyMember),
+      checkins: [],
+      reports: [],
+    };
+  },
+
+  deleteMe: () => {
+    requireUser();
+    mockSignOut();
+    return { deleted: true as const, deletedAt: iso(Date.now()) };
+  },
+
   // Hanya kota dengan udara terburuk yang punya titik api, supaya keadaan kosong juga bisa dilihat.
   haze: ({ query }) => {
     const here = { lat: Number(query?.lat), lon: Number(query?.lon) };
