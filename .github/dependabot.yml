@@ -26,6 +26,10 @@ updates:
   - package-ecosystem: docker
     directories: ['/apps/frontend', '/apps/backend', '/apps/ml']
     schedule: { interval: weekly }
+    # Node naik versi mayor secara manual, hanya ke versi LTS (genap). PR otomatis menawarkan versi ganjil seperti 25 yang cepat EOL.
+    ignore:
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
     commit-message: { prefix: 'chore(docker)' }
 
   - package-ecosystem: github-actions
