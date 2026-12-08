@@ -60,10 +60,14 @@ def predict_air_quality(req: PredictRequest):
     elif req.city:
         coords = get_coordinates_by_city(req.city)
         if coords is None:
-            raise HTTPException(status_code=404, detail=f"Kota '{req.city}' tidak ditemukan.")
+            raise HTTPException(
+                status_code=404, detail=f"Kota '{req.city}' tidak ditemukan."
+            )
         lat, lon = coords
     else:
-        raise HTTPException(status_code=422, detail="Isi latitude dan longitude, atau nama kota.")
+        raise HTTPException(
+            status_code=422, detail="Isi latitude dan longitude, atau nama kota."
+        )
 
     current_data = fetch_and_clean_air_quality(latitude=lat, longitude=lon)
     if current_data is None:
