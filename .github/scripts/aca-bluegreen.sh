@@ -10,6 +10,12 @@ deploy() {
   local app="$1" image="$2"
   local name="ca-atmoguard-${app}-${ENV_SUFFIX}"
 
+  # Aplikasi baru dibuat oleh workflow Infra. Bila belum ada, lewati dan jalankan CD lagi setelah Infra selesai.
+  if ! az containerapp show -n "$name" -g "$RG" >/dev/null 2>&1; then
+    echo "::warning::$name belum ada, dilewati. Jalankan workflow CD lagi setelah workflow Infra selesai."
+    return 0
+  fi
+
   # Revisi yang saat ini menerima trafik.
   local old
   old=$(az containerapp revision list -n "$name" -g "$RG" \
@@ -54,7 +60,8 @@ rollback() {
   exit 1
 }
 
-# Backend dulu (API kompatibel mundur), baru frontend.
+# ML dulu, lalu backend (API kompatibel mundur), baru frontend.
+deploy ml atmoguard-ml
 deploy api atmoguard-backend
 deploy web atmoguard-frontend
 

@@ -23,11 +23,13 @@ import {
   PlanResponseSchema,
   ProfileSchema,
   RecommendationResponseSchema,
-  SchoolStatusResponseSchema,
   SheltersResponseSchema,
   ShelterSchema,
   UserExportResponseSchema,
   WeeklyReportResponseSchema,
+  adviceForCategory,
+  schoolDecision,
+  windowStatus,
 } from "@atmoguard/shared";
 import { createApp } from "./app";
 import { buildFirmsUrl, ingestFirms, parseFirmsCsv } from "./ingestion/firms";
@@ -46,6 +48,7 @@ import { resetFamilyStoreForTest } from "./services/familyService";
 import { resetRateLimitsForTest } from "./middleware/rateLimit";
 import { resetPushStoreForTest, runAirAlerts, type StoredSubscription } from "./services/pushService";
 import { decryptPii, encryptPii } from "./utils/crypto";
+import { bearingDeg, buildHazeEvents, compassName, parsePoint, windCarriesToward } from "./services/hazeService";
 
 async function withServer(fn: (baseUrl: string) => Promise<void>) {
   resetMeStoreForTest();
@@ -233,13 +236,64 @@ test("Sprint 3 endpoints (/haze, /plan, /schools/:id/status) return valid contra
     assert.equal(planRes.status, 200);
     assert.equal(PlanResponseSchema.safeParse(await planRes.json()).success, true);
 
+    // Sekolah hanya ada di tabel organizations, jadi tanpa database tidak ada sekolah.
     const schoolRes = await fetch(`${baseUrl}/api/v1/schools/1/status`);
-    assert.equal(schoolRes.status, 200);
-    assert.equal(
-      SchoolStatusResponseSchema.safeParse(await schoolRes.json()).success,
-      true,
-    );
+    assert.equal(schoolRes.status, 404);
   });
+});
+
+test("Haze: hotspots near the city are grouped, named by direction, and checked against the wind", () => {
+  const city = { lat: -2.21, lon: 113.91 };
+  // EWKB hex dari PostgREST untuk SRID=4326;POINT(114.25 -2.65)
+  const hex = Buffer.alloc(25);
+  hex.writeUInt8(1, 0);
+  hex.writeUInt32LE(0x20000001, 1);
+  hex.writeUInt32LE(4326, 5);
+  hex.writeDoubleLE(114.25, 9);
+  hex.writeDoubleLE(-2.65, 17);
+  assert.deepEqual(parsePoint(hex.toString("hex")), { lat: -2.65, lon: 114.25 });
+  assert.deepEqual(parsePoint({ type: "Point", coordinates: [114.25, -2.65] }), { lat: -2.65, lon: 114.25 });
+  assert.equal(parsePoint("bukan-hex"), null);
+
+  assert.equal(compassName(bearingDeg(city, { lat: -2.65, lon: 114.25 })), "tenggara");
+
+  const fire = { lat: -2.65, lon: 114.25 };
+  // Angin dari tenggara (135°) bertiup ke barat laut, menuju kota.
+  assert.equal(windCarriesToward(fire, city, { speedKmh: 15, directionDeg: 140 }), true);
+  assert.equal(windCarriesToward(fire, city, { speedKmh: 15, directionDeg: 320 }), false);
+  assert.equal(windCarriesToward(fire, city, { speedKmh: 0.2, directionDeg: 140 }), false);
+
+  const at = "2026-12-08T06:00:00.000Z";
+  const events = buildHazeEvents(
+    city,
+    [
+      { ...fire, detectedAt: at },
+      { lat: -2.66, lon: 114.26, detectedAt: "2026-12-08T07:00:00.000Z" },
+      { lat: -1.5, lon: 113.9, detectedAt: at },
+      { lat: 3, lon: 100, detectedAt: at }, // di luar 300 km
+    ],
+    { speedKmh: 15, directionDeg: 140 },
+  );
+  assert.equal(HazeResponseSchema.safeParse({ ...city, events }).success, true);
+  assert.equal(events.length, 2);
+  assert.equal(events[0]!.hotspotCount, 2);
+  assert.equal(events[0]!.direction, "tenggara");
+  assert.equal(events[0]!.windToward, true);
+  assert.equal(events[0]!.detectedAt, "2026-12-08T07:00:00.000Z");
+  assert.equal(events[1]!.direction, "utara");
+  assert.equal(events[1]!.windToward, false);
+  assert.equal(buildHazeEvents(city, [{ ...fire, detectedAt: at }], null)[0]!.windToward, null);
+});
+
+test("Advice rules: plan windows and school decisions follow AQI bands", () => {
+  assert.equal(windowStatus(80).status, "safe");
+  assert.equal(windowStatus(120).status, "caution");
+  assert.equal(windowStatus(180).status, "avoid");
+  assert.equal(schoolDecision(90).status, "boleh");
+  assert.equal(schoolDecision(140).status, "batasi");
+  assert.equal(schoolDecision(220).status, "pindah_ke_dalam");
+  assert.equal(adviceForCategory("good").mask, null);
+  assert.ok(adviceForCategory("unhealthy").mask);
 });
 
 test("Protected /me/checkins supports idempotency and updates /me/threshold sample count", async () => {
@@ -593,6 +647,52 @@ test("runAirAlerts sends once per day and category, respects thresholds, and dro
     // Data lebih dari 3 jam tidak memicu peringatan.
     const old = await runAirAlerts(send, read, now + 24 * 60 * 60_000);
     assert.equal(old.sent, 0);
+  });
+});
+
+test("runAirAlerts warns ahead when the ML projection crosses a user's threshold", async () => {
+  await withServer(async (baseUrl) => {
+    await subscribe(baseUrl, "https://push.example/sensitive", "sensitive");
+    await subscribe(baseUrl, "https://push.example/hazardous", "hazardous");
+
+    const now = Date.parse("2026-12-07T05:00:00Z");
+    const read = async (locationId: number) => ({
+      location: { id: locationId, slug: "kota", name: "Kota Uji", province: "Uji", lat: 0, lon: 0 },
+      reading: {
+        locationId,
+        observedAt: new Date(now - 30 * 60_000).toISOString(),
+        aqi: 80, // moderate
+        category: "moderate" as const,
+        ispu: null,
+        ispuCategory: null,
+        dominantPollutant: "pm25" as const,
+        pollutants: { pm25: null, pm10: null, o3: null, no2: null, so2: null, co: null },
+        source: "open-meteo" as const,
+        stale: false,
+      },
+    });
+    const sent: string[] = [];
+    const send = async (_sub: StoredSubscription, payload: string) => {
+      sent.push(payload);
+    };
+    let calls = 0;
+    let projected: number | null = 160; // unhealthy
+    const project = async () => {
+      calls++;
+      return projected;
+    };
+    const noFamily = async () => [];
+
+    const first = await runAirAlerts(send, read, now, noFamily, project);
+    assert.equal(first.sent, 1); // hanya yang batasnya "sensitive"
+    assert.equal(calls, 1); // satu kali per kota
+    assert.match(JSON.parse(sent[0]!).title, /diperkirakan memburuk/);
+    assert.match(JSON.parse(sent[0]!).body, /AQI bisa sekitar 160/);
+
+    assert.equal((await runAirAlerts(send, read, now + 60 * 60_000, noFamily, project)).sent, 0);
+
+    projected = null; // service ML mati: tidak ada peringatan, tidak error
+    assert.equal((await runAirAlerts(send, read, now + 2 * 60 * 60_000, noFamily, project)).sent, 0);
   });
 });
 

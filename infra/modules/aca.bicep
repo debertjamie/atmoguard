@@ -22,6 +22,9 @@ param backendImage string
 @description('Frontend container image tag')
 param frontendImage string
 
+@description('ML service container image tag')
+param mlImage string
+
 @description('Internal only ingress for production; public for staging budget profile')
 param internalIngress bool = false
 
@@ -30,6 +33,9 @@ param acrName string
 
 @description('Custom domains of the web app. Must be listed here, or a redeploy removes them')
 param webCustomDomains array = []
+
+@description('Custom domains of the API. Must be listed here, or a redeploy removes them')
+param apiCustomDomains array = []
 
 @description('Backend secrets, keyed by lowercase-dashed name. clerk-secret-key becomes CLERK_SECRET_KEY')
 @secure()
@@ -103,6 +109,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
         external: true
         targetPort: 5000
         transport: 'http'
+        customDomains: apiCustomDomains
       }
       registries: [
         {
@@ -125,6 +132,8 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
               { name: 'PORT', value: '5000' }
               { name: 'CORS_ORIGIN', value: join(webOrigins, ',') }
               { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: appInsightsConnectionString }
+              // Service ML hanya bisa dipanggil dari dalam environment yang sama.
+              { name: 'ML_URL', value: 'http://${mlApp.name}' }
             ],
             map(filledSecrets, s => { name: toUpper(replace(s.key, '-', '_')), secretRef: s.key })
           )
@@ -133,6 +142,52 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
       scale: {
         minReplicas: 0
         maxReplicas: 2
+      }
+    }
+  }
+}
+
+// Proyeksi AQI 3 jam (apps/ml). Ingress internal: tidak terbuka ke internet, hanya dipanggil API.
+resource mlApp 'Microsoft.App/containerApps@2024-03-01' = {
+  name: 'ca-atmoguard-ml-${env}'
+  location: location
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${pullIdentity.id}': {}
+    }
+  }
+  dependsOn: [acrPull]
+  properties: {
+    managedEnvironmentId: acaEnv.id
+    configuration: {
+      activeRevisionsMode: 'Multiple'
+      ingress: {
+        external: false
+        targetPort: 8000
+        transport: 'http'
+      }
+      registries: [
+        {
+          server: acrLoginServer
+          identity: pullIdentity.id
+        }
+      ]
+    }
+    template: {
+      containers: [
+        {
+          name: 'ml'
+          image: mlImage
+          resources: {
+            cpu: json('0.5')
+            memory: '1Gi'
+          }
+        }
+      ]
+      scale: {
+        minReplicas: 0
+        maxReplicas: 1
       }
     }
   }

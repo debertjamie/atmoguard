@@ -10,6 +10,7 @@ import webpush from "web-push";
 import { getSupabaseClient, isSupabaseConfigured } from "../config/supabase";
 import { findLocationByIdRepo, getLatestReadingRepo } from "../db/aqiRepo";
 import { type FamilyAlertTarget, listFamilyAlertTargets, setFamilyAlertKey } from "./familyService";
+import { projectAqi } from "./mlClient";
 
 export interface StoredSubscription {
   endpoint: string;
@@ -154,7 +155,7 @@ export function isPushConfigured(): boolean {
 export type PushSender = (sub: StoredSubscription, payload: string) => Promise<void>;
 export type AirReader = (
   locationId: number,
-) => Promise<{ location: Location | null; reading: AqiReading }>;
+) => Promise<{ location: Location | null; reading: AqiReading | null }>;
 
 const sendWebPush: PushSender = async (sub, payload) => {
   webpush.setVapidDetails(vapidSubject(), process.env.VAPID_PUBLIC_KEY!, process.env.VAPID_PRIVATE_KEY!);
@@ -164,12 +165,17 @@ const sendWebPush: PushSender = async (sub, payload) => {
   });
 };
 
+export type AqiProjector = (location: Location) => Promise<number | null>;
+
 const readAir: AirReader = async (locationId) => {
-  const [location, reading] = await Promise.all([
-    findLocationByIdRepo(locationId),
-    getLatestReadingRepo(locationId),
-  ]);
-  return { location, reading };
+  const location = await findLocationByIdRepo(locationId);
+  try {
+    return { location, reading: await getLatestReadingRepo(locationId) };
+  } catch (err) {
+    // Kota tanpa data dilewati, kota lain tetap diperiksa.
+    console.warn("[alerts] data kota %d tidak tersedia: %s", locationId, (err as Error).message);
+    return { location, reading: null };
+  }
 };
 
 /** Sama dengan teks di apps/frontend/src/lib/aqi.ts. */
@@ -246,6 +252,7 @@ export async function runAirAlerts(
   read: AirReader = readAir,
   now = Date.now(),
   family: () => Promise<FamilyAlertTarget[]> = listFamilyAlertTargets,
+  project: AqiProjector = projectAqi,
 ): Promise<AirAlertResult> {
   const subs = await listSubscriptions();
   const result: AirAlertResult = { subscriptions: subs.length, sent: 0, familySent: 0, removed: 0, failed: 0 };
@@ -265,7 +272,7 @@ export async function runAirAlerts(
 
   for (const [locationId, group] of byLocation) {
     const { location, reading } = await readOnce(locationId);
-    if (!location || !isFresh(reading, now)) continue;
+    if (!location || !reading || !isFresh(reading, now)) continue;
 
     const category = categoryForAqi(reading.aqi);
     const key = `${wibDate(now)}-${locationId}-${category}`;
@@ -276,11 +283,29 @@ export async function runAirAlerts(
       url: "/peringatan",
     });
 
+    // Proyeksi 3 jam dari service ML, diambil sekali per kota hanya bila ada yang belum melewati batasnya.
+    let projected: number | null | undefined;
+
     for (const sub of group) {
-      if (!reaches(category, sub.threshold) || sub.lastAlertKey === key) continue;
-      const outcome = await deliver(send, sub, payload);
+      let alertKey = key;
+      let alertPayload = payload;
+      if (!reaches(category, sub.threshold)) {
+        if (projected === undefined) projected = await project(location);
+        if (projected === null) continue;
+        const coming = categoryForAqi(projected);
+        if (!reaches(coming, sub.threshold) || AQI_CATEGORIES.indexOf(coming) <= AQI_CATEGORIES.indexOf(category)) continue;
+        alertKey = `${wibDate(now)}-${locationId}-proyeksi-${coming}`;
+        alertPayload = JSON.stringify({
+          title: `Udara di ${location.name} diperkirakan memburuk`,
+          body: `Dalam 3 jam AQI bisa sekitar ${projected} (${TEXT[coming].label}). ${TEXT[coming].advice}`,
+          tag: alertKey,
+          url: "/peringatan",
+        });
+      }
+      if (sub.lastAlertKey === alertKey) continue;
+      const outcome = await deliver(send, sub, alertPayload);
       result[outcome]++;
-      if (outcome === "sent") await setLastAlertKey(sub.endpoint, key);
+      if (outcome === "sent") await setLastAlertKey(sub.endpoint, alertKey);
       if (outcome === "removed") gone.add(sub.endpoint);
     }
   }
@@ -293,7 +318,7 @@ export async function runAirAlerts(
     const targets = subsByUser.get(member.clerkUserId);
     if (!targets) continue;
     const { location, reading } = await readOnce(member.locationId);
-    if (!location || !isFresh(reading, now)) continue;
+    if (!location || !reading || !isFresh(reading, now)) continue;
     const category = categoryForAqi(reading.aqi);
     const key = `${wibDate(now)}-family-${member.id}-${category}`;
     if (!reaches(category, member.threshold) || member.lastAlertKey === key) continue;

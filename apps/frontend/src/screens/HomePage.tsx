@@ -12,7 +12,7 @@ import {
   WindIcon,
 } from "@/components/icons";
 import { MegaMendung } from "@/components/MegaMendung";
-import { Skeleton, SlowNotice, StateMessage } from "@/components/ui";
+import { RefreshButton, Skeleton, SlowNotice, StateMessage } from "@/components/ui";
 import { useActiveLocation } from "@/lib/activeLocation";
 import { errorMessage } from "@/lib/api";
 import { aqiColor, aqiInfo } from "@/lib/aqi";
@@ -110,7 +110,8 @@ export function HomePage() {
               <p className="text-base">
                 {reading.ispu !== null && `ISPU ${reading.ispu} (${ispuInfo(reading.ispu).label}). `}
                 {reading.stale && "Data lama. "}
-                Diperbarui {formatRelative(reading.observedAt)}.
+                Diperbarui {formatRelative(reading.observedAt)}.{" "}
+                <RefreshButton loading={current.status === "loading"} onClick={current.reload} />
               </p>
               <h2 className="mt-6 text-3xl font-bold leading-tight text-balance">{info.headline}</h2>
               <p className="mt-2 text-lg leading-snug">{rec.data?.activity ?? info.advice}</p>

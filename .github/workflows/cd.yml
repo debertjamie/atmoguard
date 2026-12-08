@@ -1,8 +1,8 @@
 name: CD
 
-# Build sekali (tag = commit SHA), deploy ke staging, lalu production dengan approval.
-# Production memakai revisi Azure Container Apps: revisi baru dibuat dengan 0% trafik,
-# diperiksa sehat, baru dialihkan 100%. Jika smoke test gagal, trafik kembali ke revisi lama.
+# Build sekali (tag = commit SHA), lalu deploy ke satu-satunya lingkungan (environment GitHub "staging",
+# yang dipakai pengguna lewat custom domain). Deploy memakai revisi Azure Container Apps: revisi baru dibuat
+# dengan 0% trafik, diperiksa sehat, baru dialihkan 100%. Jika smoke test gagal, trafik kembali ke revisi lama.
 #
 # Kebutuhan (Settings > Secrets and variables > Actions, per environment):
 #   vars.AZURE_CLIENT_ID, vars.AZURE_TENANT_ID, vars.AZURE_SUBSCRIPTION_ID  (OIDC, bukan secret)
@@ -43,7 +43,13 @@ jobs:
     environment: staging
     strategy:
       matrix:
-        app: [frontend, backend]
+        include:
+          - app: frontend
+            context: .
+          - app: backend
+            context: .
+          - app: ml
+            context: apps/ml
     steps:
       # Tanpa dua nilai ini, frontend diam-diam memakai data dan login tiruan.
       - name: Check frontend variables
@@ -67,12 +73,11 @@ jobs:
 
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: .
+          context: ${{ matrix.context }}
           file: apps/${{ matrix.app }}/Dockerfile
           push: true
           provenance: true
           sbom: true
-          # shortcut: alamat API staging ikut tertanam di image, buat build terpisah saat production disiapkan.
           build-args: |
             NEXT_PUBLIC_API_URL=${{ vars.API_URL }}
             NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=${{ vars.CLERK_PUBLISHABLE_KEY }}
@@ -117,43 +122,6 @@ jobs:
           else
             echo "Migration job not provisioned yet, skipping."
           fi
-
-      - name: Deploy apps (blue/green)
-        run: bash .github/scripts/aca-bluegreen.sh
-        env:
-          RG: ${{ vars.RESOURCE_GROUP }}
-          ENV_SUFFIX: ${{ vars.ENV_SUFFIX }}
-          ACR: ${{ vars.ACR_NAME }}
-          TAG: ${{ github.sha }}
-          PUBLIC_URL: ${{ vars.PUBLIC_URL }}
-          API_URL: ${{ vars.API_URL }}
-
-  deploy-production:
-    name: Deploy production
-    needs: deploy-staging
-    runs-on: ubuntu-latest
-    # Environment "production" wajib reviewer + hanya branch main (atur di Settings > Environments).
-    environment:
-      name: production
-      url: ${{ vars.PUBLIC_URL }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-
-      # Image yang sama persis dengan staging di-import ke ACR production (jika ACR terpisah).
-      - name: Promote image
-        if: vars.STAGING_ACR_NAME != '' && vars.STAGING_ACR_NAME != vars.ACR_NAME
-        run: |
-          for app in frontend backend; do
-            az acr import --name "${{ vars.ACR_NAME }}" \
-              --source "${{ vars.STAGING_ACR_NAME }}.azurecr.io/atmoguard-$app:${{ github.sha }}" \
-              --image "atmoguard-$app:${{ github.sha }}" --force
-          done
 
       - name: Deploy apps (blue/green)
         run: bash .github/scripts/aca-bluegreen.sh

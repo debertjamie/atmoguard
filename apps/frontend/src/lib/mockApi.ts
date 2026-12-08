@@ -6,7 +6,10 @@ import {
   calculateIspuFromPm25,
   categoryForAqi,
   categoryForIspu,
+  adviceForCategory,
   fixtures,
+  PLAN_ACTIVITIES,
+  windowStatus,
   ProfileSchema,
   type AqiReading,
   type CitizenReport,
@@ -106,52 +109,25 @@ function haversineKm(a: { lat: number; lon: number }, b: { lat: number; lon: num
   return Math.round(2 * 6371 * Math.asin(Math.sqrt(h)) * 10) / 10;
 }
 
-/** Jam aktivitas (WIB); statusnya dihitung dari AQI tiruan pada jam tersebut. */
-const ACTIVITIES = [
-  { activity: "lari_pagi", start: "05:00", end: "07:30" },
-  { activity: "antar_sekolah", start: "06:30", end: "07:30" },
-  { activity: "buka_jendela", start: "14:00", end: "16:00" },
-];
-
+/** Status aktivitas dihitung dari AQI tiruan pada jam tersebut, dengan aturan yang sama dengan backend. */
 function plan(locationId: number): PlanResponse {
   findLocation(locationId);
   const date = wibDate(Date.now());
   return {
     locationId,
     date,
-    windows: ACTIVITIES.map(({ activity, start, end }) => {
+    windows: PLAN_ACTIVITIES.map(({ activity, start, end }) => {
       const startAt = Date.parse(`${date}T${start}:00+07:00`);
       const endAt = Date.parse(`${date}T${end}:00+07:00`);
       const aqi = Math.max(aqiAt(locationId, startAt), aqiAt(locationId, endAt));
-      const [status, advice] =
-        aqi <= 100
-          ? (["safe", "Kualitas udara aman di jam ini."] as const)
-          : aqi <= 150
-            ? (["caution", "Kelompok sensitif sebaiknya mengurangi durasinya."] as const)
-            : (["avoid", "Udara tidak sehat di jam ini."] as const);
-      return { activity, startAt: iso(startAt), endAt: iso(endAt), status, advice };
+      return { activity, startAt: iso(startAt), endAt: iso(endAt), ...windowStatus(aqi) };
     }),
   };
 }
 
-const TIPS = {
-  sunrise: { title: "Pilih waktu yang tepat", body: "Pagi hari (05.00–08.00) biasanya kualitas udaranya paling baik.", icon: "sunrise" },
-  droplet: { title: "Cukupi minum", body: "Minum 8 gelas air atau lebih agar tubuh lebih kuat menghadapi polutan.", icon: "droplet" },
-  mask: { title: "Pakai masker N95", body: "Masker N95 atau KN95 menyaring partikel halus (PM2.5) saat AQI di atas 100.", icon: "mask" },
-  wind: { title: "Jaga udara di dalam ruangan", body: "Tutup jendela dan gunakan pembersih udara dengan filter HEPA.", icon: "wind" },
-  leaf: { title: "Tambah tanaman hias", body: "Tanaman seperti lili paris membantu menyaring udara secara alami.", icon: "leaf" },
-} as const satisfies Record<string, RecommendationResponse["tips"][number]>;
-
 function recommendation(locationId: number): RecommendationResponse {
   const { aqi, category } = reading(locationId);
-  const byCategory = {
-    good: { activity: "Udara baik. Aman untuk olahraga dan aktivitas di luar ruangan.", mask: null, tips: [TIPS.sunrise, TIPS.droplet] },
-    moderate: { activity: "Aktivitas ringan di luar masih aman. Kurangi olahraga berat jika kamu sensitif.", mask: null, tips: [TIPS.sunrise, TIPS.droplet, TIPS.leaf] },
-    sensitive: { activity: "Kelompok sensitif sebaiknya membatasi aktivitas berat di luar ruangan.", mask: "Pakai masker N95 jika kamu punya asma atau gangguan pernapasan.", tips: [TIPS.mask, TIPS.wind, TIPS.droplet] },
-    unhealthy: { activity: "Kurangi aktivitas di luar ruangan, terutama olahraga.", mask: "Pakai masker N95 saat keluar rumah.", tips: [TIPS.mask, TIPS.wind, TIPS.droplet] },
-    hazardous: { activity: "Tetap di dalam ruangan dan tutup jendela.", mask: "Pakai masker N95 bila terpaksa keluar.", tips: [TIPS.wind, TIPS.mask] },
-  }[category];
-  return { locationId, aqi, category, ...byCategory, tips: [...byCategory.tips], source: "rules" };
+  return { locationId, aqi, category, ...adviceForCategory(category), source: "rules" };
 }
 
 // --- Status pengguna tiruan (disimpan di localStorage agar bertahan saat reload) ---
@@ -438,8 +414,11 @@ const handlers: Record<EndpointName, Handler> = {
         id: i + 1,
         hotspot,
         distanceKm: haversineKm(here, hotspot),
-        etaAt: iso(startOfHour() + (9 + i * 6) * HOUR),
-        confidence: i === 0 ? "medium" : "low",
+        detectedAt: iso(startOfHour() - (2 + i * 5) * HOUR),
+        direction: i === 0 ? "tenggara" : "timur",
+        hotspotCount: i === 0 ? 12 : 4,
+        windToward: i === 0,
+        summary: i === 0 ? fixtures.fixtureHaze.events[0]!.summary : "Saat ini angin tidak bertiup dari titik api ke arah kotamu.",
       })),
     };
   },

@@ -235,3 +235,17 @@ export function StateMessage({
     </div>
   );
 }
+
+/** Tombol teks kecil untuk memuat ulang data, dipakai di samping "Diperbarui ...". */
+export function RefreshButton({ loading, onClick }: { loading: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={loading}
+      className="inline-flex min-h-11 items-center font-bold underline disabled:no-underline disabled:opacity-70"
+    >
+      {loading ? "Memperbarui…" : "Perbarui"}
+    </button>
+  );
+}

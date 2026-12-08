@@ -13,7 +13,37 @@ import {
   getIngestedForecast,
   getIngestedHistory,
   getIngestedReading,
+  ingestLocation,
 } from "../ingestion/openMeteo";
+
+const REFRESH_COOLDOWN_MS = 10 * 60 * 1000;
+const refreshing = new Map<number, Promise<void>>();
+const lastRefresh = new Map<number, number>();
+
+/**
+ * Ambil data baru dari Open-Meteo saat dibaca bila data tersimpan sudah basi atau belum ada,
+ * supaya halaman tidak bergantung pada cron yang bisa telat. Paling sering sekali per 10 menit per kota.
+ */
+async function refreshLocation(locationId: number, now = Date.now()): Promise<void> {
+  const running = refreshing.get(locationId);
+  if (running) return running;
+  if (now - (lastRefresh.get(locationId) ?? 0) < REFRESH_COOLDOWN_MS) return;
+  lastRefresh.set(locationId, now);
+
+  const task = (async () => {
+    const location = await findLocationByIdRepo(locationId);
+    if (location) await ingestLocation(location);
+  })()
+    .catch((err: Error) => console.warn("[aqi] gagal memperbarui kota %s: %s", String(locationId).replace(/[\r\n]/g, ""), err.message))
+    .finally(() => refreshing.delete(locationId));
+  refreshing.set(locationId, task);
+  return task;
+}
+
+export function resetRefreshForTest(): void {
+  refreshing.clear();
+  lastRefresh.clear();
+}
 
 const FALLBACK_LOCATIONS: Location[] = fixtures.fixtureLocations;
 
@@ -165,20 +195,37 @@ export async function listLocationsRepo(): Promise<Location[]> {
 export async function getLatestReadingRepo(
   locationId: number,
 ): Promise<AqiReading> {
-  // Salinan di memori bisa lebih lengkap (NO2, SO2, CO) atau lebih lama dari tabel bila ada beberapa replika.
-  const ingested = getIngestedReading(locationId);
-  const stored = await getStoredReading(locationId);
-  if (ingested && (!stored || ingested.observedAt >= stored.observedAt)) return ingested;
-  if (stored) return stored;
-
+  let latest = await readLatest(locationId);
+  if (isSupabaseConfigured() && (!latest || latest.stale)) {
+    await refreshLocation(locationId);
+    latest = (await readLatest(locationId)) ?? latest;
+  }
+  if (latest) return latest;
+  // Data contoh hanya untuk pengembangan tanpa database. Dengan database, lebih baik gagal daripada menampilkan angka palsu.
+  if (isSupabaseConfigured()) throw new Error(`Data udara kota ${locationId} belum tersedia`);
   return {
     ...fixtures.fixtureCurrentAqi.reading,
     locationId,
   };
 }
 
+async function readLatest(locationId: number): Promise<AqiReading | null> {
+  // Salinan di memori bisa lebih lengkap (NO2, SO2, CO) atau lebih lama dari tabel bila ada beberapa replika.
+  const ingested = getIngestedReading(locationId);
+  const stored = await getStoredReading(locationId);
+  if (ingested && (!stored || ingested.observedAt >= stored.observedAt)) return ingested;
+  return stored;
+}
+
 /** Prakiraan terbaru dari tabel `forecasts`, atau dari memori bila tabelnya kosong, gagal dibaca, atau Supabase belum dikonfigurasi. */
 export async function getForecastRepo(locationId: number): Promise<ForecastResponse | null> {
+  const forecast = await readForecast(locationId);
+  if (forecast || !isSupabaseConfigured()) return forecast;
+  await refreshLocation(locationId);
+  return readForecast(locationId);
+}
+
+async function readForecast(locationId: number): Promise<ForecastResponse | null> {
   if (isSupabaseConfigured()) {
     const { data, error } = await getSupabaseClient()
       .from("forecasts")
@@ -258,6 +305,7 @@ export async function getAqiHistoryRepo(
   // Tabel lebih lengkap. Memori hanya berisi jam sejak API terakhir menyala.
   const ingested = getIngestedHistory(locationId, hours);
   if (ingested && ingested.length > 0) return ingested;
+  if (isSupabaseConfigured()) return [];
 
   return [
     {

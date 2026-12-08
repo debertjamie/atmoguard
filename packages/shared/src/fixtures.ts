@@ -127,12 +127,13 @@ export const fixtureHaze: HazeResponse = {
         lat: -2.65,
         lon: 114.25,
       },
+      hotspotCount: 12,
+      detectedAt: "2026-12-01T06:00:00Z",
       distanceKm: 61.4,
-      etaAt: "2026-12-01T12:00:00Z",
-      expectedPm25: 68.5,
-      confidence: "medium",
+      direction: "tenggara",
+      windToward: true,
       summary:
-        "Asap dari klaster titik api tenggara diperkirakan tiba ±9 jam lagi.",
+        "Angin bertiup dari titik api ke arah kotamu. Asap mungkin sampai, tetapi waktunya belum bisa diperkirakan.",
     },
   ],
 };
