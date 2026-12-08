@@ -50,6 +50,8 @@ import {
   UpdateFamilyMemberBodySchema,
   type UpdateProfileBody,
   UpdateProfileBodySchema,
+  type WeeklyReportQuery,
+  WeeklyReportQuerySchema,
   type WeeklyReportResponse,
   type UserExportResponse,
 } from "@atmoguard/shared";
@@ -85,6 +87,7 @@ import {
 } from "../middleware/validate";
 import { deleteAccount, exportAccount } from "../services/accountService";
 import { cache, cacheKeys } from "../services/cache";
+import { weeklyReport } from "../services/reportService";
 import {
   deleteSubscription,
   isPushConfigured,
@@ -556,19 +559,13 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     "/me/report",
     authRateLimiter,
     requireAuth,
+    validateQuery(WeeklyReportQuerySchema),
     async (req: AuthenticatedRequest, res) => {
-      const week =
-        typeof req.query.week === "string" ? req.query.week : "current";
-      const threshold = await getPersonalThreshold(req.user!.id);
-      const body: WeeklyReportResponse = {
-        week,
-        generatedAt: new Date().toISOString(),
-        averageAqi: 72,
-        worstDay: { date: "2026-12-01", aqi: 112, category: "sensitive" },
-        checkinCount: threshold.nSamples,
-        disclaimer:
-          "Laporan ini bersifat informatif dan bukan alat diagnosis medis. Konsultasikan ke tenaga kesehatan bila mengalami gejala berat.",
-      };
+      const { locationId } = res.locals.query as WeeklyReportQuery;
+      if (!(await findLocationByIdRepo(locationId))) {
+        return sendError(res, 404, "NOT_FOUND", "Lokasi tidak ditemukan");
+      }
+      const body: WeeklyReportResponse = await weeklyReport(req.user!.id, locationId);
       return res.json(body);
     },
   );
