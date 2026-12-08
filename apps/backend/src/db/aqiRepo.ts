@@ -34,7 +34,7 @@ async function refreshLocation(locationId: number, now = Date.now()): Promise<vo
     const location = await findLocationByIdRepo(locationId);
     if (location) await ingestLocation(location);
   })()
-    .catch((err: Error) => console.warn(`[aqi] gagal memperbarui kota ${locationId}:`, err.message))
+    .catch((err: Error) => console.warn("[aqi] gagal memperbarui kota %d: %s", locationId, err.message))
     .finally(() => refreshing.delete(locationId));
   refreshing.set(locationId, task);
   return task;

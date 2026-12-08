@@ -173,7 +173,7 @@ const readAir: AirReader = async (locationId) => {
     return { location, reading: await getLatestReadingRepo(locationId) };
   } catch (err) {
     // Kota tanpa data dilewati, kota lain tetap diperiksa.
-    console.warn(`[alerts] data kota ${locationId} tidak tersedia:`, (err as Error).message);
+    console.warn("[alerts] data kota %d tidak tersedia: %s", locationId, (err as Error).message);
     return { location, reading: null };
   }
 };

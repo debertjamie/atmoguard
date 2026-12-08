@@ -16,7 +16,7 @@ export async function projectAqi(location: Location, fetchFn: typeof fetch = fet
     const projected = ((await res.json()) as { projection?: { projected_aqi?: unknown } | null }).projection?.projected_aqi;
     return typeof projected === "number" && Number.isFinite(projected) ? Math.max(0, Math.round(projected)) : null;
   } catch (err) {
-    console.warn(`[ml] proyeksi ${location.name} gagal:`, (err as Error).message);
+    console.warn("[ml] proyeksi kota %d gagal: %s", location.id, (err as Error).message);
     return null;
   }
 }
