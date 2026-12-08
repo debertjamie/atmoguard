@@ -1,170 +1,84 @@
+"""Menguji haze ETA pada kejadian kabut asap nyata di data/haze_events.csv (dibuat oleh build_haze_events.py).
+
+Yang diukur:
+- Arah: apakah asap lebih sering benar-benar datang saat model bilang "mendekat" daripada saat
+  model bilang "tidak mendekat". Inilah yang ditampilkan ke pengguna.
+- Jam tiba: selisih perkiraan dan waktu tiba yang terukur, dibanding menebak satu angka tetap
+  (median waktu tiba). Hanya untuk evaluasi, tidak ditampilkan ke pengguna.
+
+Batasan: waktu tiba diukur dari PM2.5 model CAMS, bukan stasiun. Kenaikannya sering bertepatan dengan
+pola harian emisi kebakaran (siang hari), jadi angka jam tiba di sini kasar.
+
+Jalankan dari apps/ml: python eval_haze_eta.py
+"""
+
 import json
-import math
-import statistics
+import os
 
-import requests
+import pandas as pd
 
-from haze_eta import backtest_haze_eta, estimate_haze_eta
+from haze_eta import estimate_haze_eta
+
+EVENTS = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "data", "haze_events.csv"
+)
 
 
-def fetch_historical_events(cases: list[dict]) -> list[dict]:
-    events = []
-    for case in cases:
-        resp = requests.get(
-            "https://archive-api.open-meteo.com/v1/archive",
-            params={
-                "latitude": case["source_lat"],
-                "longitude": case["source_lon"],
-                "start_date": case["date"],
-                "end_date": case["date"],
-                "hourly": "wind_speed_120m,wind_direction_120m",
-                "timezone": "GMT",
-            },
-            timeout=15,
+def evaluate(events: pd.DataFrame) -> dict:
+    preds = [
+        estimate_haze_eta(
+            target_lat=e.target_lat,
+            target_lon=e.target_lon,
+            source_lat=e.source_lat,
+            source_lon=e.source_lon,
+            wind_speed_kmh=e.wind_speed_kmh,
+            wind_direction_deg=e.wind_direction_deg,
         )
-        resp.raise_for_status()
-        hourly = resp.json()["hourly"]
-        idx = case["hour"]
+        for e in events.itertuples()
+    ]
+    approaching = pd.Series(
+        [p["status"] == "APPROACHING" for p in preds], index=events.index
+    )
+    predicted_eta = pd.Series(
+        [p["eta_hours"] for p in preds], index=events.index, dtype=float
+    )
+    arrived = events["observed_eta_hours"].notna()
 
-        events.append(
-            {
-                "label": case.get("label", f"{case['date']} {idx:02d}:00"),
-                "target_lat": case["target_lat"],
-                "target_lon": case["target_lon"],
-                "source_lat": case["source_lat"],
-                "source_lon": case["source_lon"],
-                "wind_speed_kmh": hourly["wind_speed_120m"][idx],
-                "wind_direction_deg": hourly["wind_direction_120m"][idx],
-                "actual_eta_hours": case["actual_eta_hours"],
-            }
-        )
-    return events
+    both = approaching & arrived
+    error = predicted_eta[both] - events.loc[both, "observed_eta_hours"]
+    constant = events.loc[arrived, "observed_eta_hours"].median()
 
+    def rate(mask: pd.Series) -> float | None:
+        return round(float(arrived[mask].mean()), 3) if mask.any() else None
 
-def evaluate_events(events: list[dict]) -> dict:
-    errors = []
-    abs_errors = []
-    sq_errors = []
-    approaching_count = 0
-    details = []
-
-    for ev in events:
-        pred = estimate_haze_eta(
-            target_lat=ev["target_lat"],
-            target_lon=ev["target_lon"],
-            source_lat=ev["source_lat"],
-            source_lon=ev["source_lon"],
-            wind_speed_kmh=ev["wind_speed_kmh"],
-            wind_direction_deg=ev["wind_direction_deg"],
-        )
-        status = pred.get("status")
-        pred_eta = pred.get("eta_hours")
-        actual_eta = ev.get("actual_eta_hours")
-
-        row = {
-            "event": ev["label"],
-            "status": status,
-            "pred_eta_hours": pred_eta,
-            "actual_eta_hours": actual_eta,
-            "confidence": pred.get("confidence"),
-        }
-
-        if status == "APPROACHING" and pred_eta is not None and actual_eta is not None:
-            approaching_count += 1
-            err = pred_eta - actual_eta
-            abs_err = abs(err)
-            errors.append(err)
-            abs_errors.append(abs_err)
-            sq_errors.append(err**2)
-            row["abs_error_hours"] = round(abs_err, 2)
-        else:
-            row["abs_error_hours"] = None
-
-        details.append(row)
-
-    total = len(events)
     return {
-        "total_events": total,
-        "approaching_count": approaching_count,
-        "detection_rate": round(approaching_count / total, 3) if total else 0.0,
-        "mae_hours": round(statistics.mean(abs_errors), 2) if abs_errors else None,
-        "rmse_hours": round(math.sqrt(statistics.mean(sq_errors)), 2)
-        if sq_errors
-        else None,
-        "mean_bias_hours": round(statistics.mean(errors), 2) if errors else None,
-        "details": details,
+        "events": len(events),
+        "per_city": events["city"].value_counts().to_dict(),
+        "direction": {
+            "arrival_rate_all": rate(pd.Series(True, index=events.index)),
+            "arrival_rate_when_approaching": rate(approaching),
+            "arrival_rate_when_not_approaching": rate(~approaching),
+            "approaching_count": int(approaching.sum()),
+            "recall": round(float(both.sum() / arrived.sum()), 3)
+            if arrived.any()
+            else None,
+            "precision": round(float(both.sum() / approaching.sum()), 3)
+            if approaching.any()
+            else None,
+        },
+        "eta_hours_not_shown_to_users": {
+            "pairs": int(both.sum()),
+            "mae": round(float(error.abs().mean()), 2) if both.any() else None,
+            "bias": round(float(error.mean()), 2) if both.any() else None,
+            "constant_median_mae": round(
+                float((events.loc[both, "observed_eta_hours"] - constant).abs().mean()),
+                2,
+            )
+            if both.any()
+            else None,
+        },
     }
 
 
 if __name__ == "__main__":
-    sample_cases = [
-        {
-            "label": "Riau 2019-09-14",
-            "date": "2019-09-14",
-            "hour": 6,
-            "source_lat": 0.15,
-            "source_lon": 102.10,
-            "target_lat": 0.5071,
-            "target_lon": 101.4478,
-            "actual_eta_hours": 8.0,
-            "actual_eta_source": "Estimated reference arrival time for Riau haze evaluation case (2019-09-14)",
-        },
-        {
-            "label": "Sumsel 2019-09-21",
-            "date": "2019-09-21",
-            "hour": 5,
-            "source_lat": -3.45,
-            "source_lon": 105.35,
-            "target_lat": -2.9761,
-            "target_lon": 104.7754,
-            "actual_eta_hours": 7.5,
-            "actual_eta_source": "Estimated reference arrival time for Sumsel haze evaluation case (2019-09-21)",
-        },
-        {
-            "label": "Kalteng 2019-09-15",
-            "date": "2019-09-15",
-            "hour": 4,
-            "source_lat": -2.75,
-            "source_lon": 114.25,
-            "target_lat": -2.2136,
-            "target_lon": 113.9108,
-            "actual_eta_hours": 6.0,
-            "actual_eta_source": "Estimated reference arrival time for Kalteng haze evaluation case (2019-09-15)",
-        },
-        {
-            "label": "Kalbar 2019-08-18",
-            "date": "2019-08-18",
-            "hour": 7,
-            "source_lat": -1.85,
-            "source_lon": 110.15,
-            "target_lat": -0.0263,
-            "target_lon": 109.3425,
-            "actual_eta_hours": 16.5,
-            "actual_eta_source": "Estimated reference arrival time for Kalbar haze evaluation case (2019-08-18)",
-        },
-        {
-            "label": "Jambi 2023-10-02",
-            "date": "2023-10-02",
-            "hour": 6,
-            "source_lat": -2.60,
-            "source_lon": 104.30,
-            "target_lat": -1.6101,
-            "target_lon": 103.6131,
-            "actual_eta_hours": 11.0,
-            "actual_eta_source": "Estimated reference arrival time for Jambi haze evaluation case (2023-10-02)",
-        },
-    ]
-
-    events = fetch_historical_events(sample_cases)
-    metrics = evaluate_events(events)
-
-    # actual_eta_hours di atas adalah perkiraan, bukan hasil pengamatan, jadi MAE belum mengukur akurasi.
-    print(
-        "CATATAN: waktu tiba acuan masih perkiraan, bukan hasil pengamatan. "
-        "Angka MAE/RMSE di bawah hanya ilustrasi, bukan ukuran akurasi model."
-    )
-    print("=== Evaluation Metrics ===")
-    print(json.dumps(metrics, indent=2))
-
-    print("\n=== backtest_haze_eta Output ===")
-    print(json.dumps(backtest_haze_eta(events), indent=2))
+    print(json.dumps(evaluate(pd.read_csv(EVENTS)), indent=2))

@@ -1,6 +1,5 @@
 import logging
 import math
-from datetime import UTC, datetime, timedelta
 
 import requests
 
@@ -34,6 +33,23 @@ def calculate_bearing(lat1: float, lon1: float, lat2: float, lon2: float) -> flo
     return (bearing + 360.0) % 360.0
 
 
+DIRECTIONS = [
+    "utara",
+    "timur laut",
+    "timur",
+    "tenggara",
+    "selatan",
+    "barat daya",
+    "barat",
+    "barat laut",
+]
+
+
+def compass_direction(bearing_deg: float) -> str:
+    """Nama arah mata angin (8 arah) untuk sudut kompas 0-360 derajat."""
+    return DIRECTIONS[round(bearing_deg / 45.0) % 8]
+
+
 def fetch_current_wind(lat: float, lon: float) -> dict | None:
     """Mengambil kecepatan angin (km/jam) dan arah angin (derajat) pada 120m dalam UTC."""
     url = "https://api.open-meteo.com/v1/forecast"
@@ -65,7 +81,12 @@ def estimate_haze_eta(
     wind_direction_deg: float | None = None,
     max_angle_tolerance: float = 30.0,
 ) -> dict:
-    """Menghitung estimasi waktu kedatangan asap (Haze ETA) dari titik sumber ke target."""
+    """Menilai apakah asap dari titik sumber mengarah ke target, berdasarkan arah dan kecepatan angin.
+
+    Pesan untuk pengguna hanya menyebut arah, tanpa jam. Uji pada 109 kejadian nyata (FIRMS 2023-2025,
+    lihat eval_haze_eta.py) menunjukkan perkiraan jam tiba belum lebih akurat daripada angka tetap.
+    `eta_hours` tetap dihitung untuk evaluasi, jangan ditampilkan ke pengguna.
+    """
     if wind_speed_kmh is None or wind_direction_deg is None:
         wind = fetch_current_wind(source_lat, source_lon)
         if wind is None:
@@ -84,13 +105,17 @@ def estimate_haze_eta(
     bearing_to_target = round(
         calculate_bearing(source_lat, source_lon, target_lat, target_lon), 1
     )
+    # Arah titik api dilihat dari lokasi pengguna, untuk pesan.
+    fire_direction = compass_direction(
+        calculate_bearing(target_lat, target_lon, source_lat, source_lon)
+    )
 
     if distance_km <= 10:
         return {
             "status": "APPROACHING",
             "distance_km": distance_km,
+            "fire_direction": fire_direction,
             "eta_hours": 0.0,
-            "estimated_arrival_utc": datetime.now(UTC).isoformat(),
             "confidence": 0.5,
             "message": "Titik panas berada sangat dekat. Asap bisa tiba kapan saja.",
         }
@@ -108,6 +133,7 @@ def estimate_haze_eta(
             "status": "NOT_APPROACHING",
             "eta_hours": None,
             "distance_km": round(distance_km, 2),
+            "fire_direction": fire_direction,
             "confidence": 0.0,
             "message": "Asap tidak diproyeksikan tiba dalam 24 jam.",
         }
@@ -120,19 +146,21 @@ def estimate_haze_eta(
     distance_factor = max(0.0, 1.0 - (distance_km / 300.0))
     confidence = round((0.6 * alignment_factor) + (0.4 * distance_factor), 2)
 
-    arrival_time = datetime.now(UTC) + timedelta(hours=eta_hours)
-
     return {
         "status": "APPROACHING",
         "distance_km": distance_km,
+        "fire_direction": fire_direction,
         "bearing_to_target_deg": bearing_to_target,
         "plume_direction_deg": round(plume_direction, 1),
         "angle_deviation_deg": round(angle_diff, 1),
         "effective_speed_kmh": effective_speed_kmh,
         "eta_hours": eta_hours,
-        "estimated_arrival_utc": arrival_time.isoformat(),
         "confidence": confidence,
-        "message": f"Asap berpotensi tiba sekitar {max(1, round(eta_hours))} jam lagi.",
+        "message": (
+            f"Ada titik api sekitar {round(distance_km)} km di arah {fire_direction} "
+            "dan angin bertiup ke arah lokasimu. Asap mungkin sampai, "
+            "tetapi waktunya belum bisa diperkirakan."
+        ),
     }
 
 
