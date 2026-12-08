@@ -34,6 +34,9 @@ param internalIngress bool = false
 @description('Custom domains of the web app: [{ name, certificateId, bindingType }]')
 param webCustomDomains array = []
 
+@description('Custom domains of the API: [{ name, certificateId, bindingType }]')
+param apiCustomDomains array = []
+
 @description('Backend secrets, keyed by lowercase-dashed name')
 @secure()
 param apiSecrets object = {}
@@ -99,6 +102,7 @@ module aca 'modules/aca.bicep' = {
     internalIngress: internalIngress
     acrName: acr.name
     webCustomDomains: webCustomDomains
+    apiCustomDomains: apiCustomDomains
     apiSecrets: apiSecrets
   }
 }

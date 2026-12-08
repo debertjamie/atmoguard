@@ -34,6 +34,9 @@ param acrName string
 @description('Custom domains of the web app. Must be listed here, or a redeploy removes them')
 param webCustomDomains array = []
 
+@description('Custom domains of the API. Must be listed here, or a redeploy removes them')
+param apiCustomDomains array = []
+
 @description('Backend secrets, keyed by lowercase-dashed name. clerk-secret-key becomes CLERK_SECRET_KEY')
 @secure()
 param apiSecrets object = {}
@@ -106,6 +109,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
         external: true
         targetPort: 5000
         transport: 'http'
+        customDomains: apiCustomDomains
       }
       registries: [
         {
