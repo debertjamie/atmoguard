@@ -123,10 +123,10 @@ class HazeEtaRequest(BaseModel):
     source_longitude: float = Field(
         ..., ge=-180, le=180, description="Bujur titik panas/sumber asap"
     )
-    wind_speed_kmh: float = Field(
+    wind_speed_kmh: float | None = Field(
         default=None, ge=0, description="Opsional: kecepatan angin manual (km/jam)"
     )
-    wind_direction_deg: float = Field(
+    wind_direction_deg: float | None = Field(
         default=None,
         ge=0,
         le=360,
