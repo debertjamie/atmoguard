@@ -7,6 +7,23 @@ param snetAcaPrefix = '10.21.0.0/23'
 param snetPePrefix = '10.21.2.0/24'
 param snetFuncPrefix = '10.21.3.0/24'
 param internalIngress = false
+
+// Sertifikat terkelola dibuat sekali lewat `az containerapp hostname bind`. Harus tercantum di sini,
+// kalau tidak deploy Infra berikutnya menghapus domainnya.
+param webCustomDomains = [
+  {
+    name: 'atmoguard.debertjamie.com'
+    certificateId: '/subscriptions/42ce8187-0c9c-44df-aa6a-3a3364730fee/resourceGroups/rg-atmoguard-stg/providers/Microsoft.App/managedEnvironments/cae-atmoguard-stg/managedCertificates/mc-cae-atmoguard--atmoguard-debert-8328'
+    bindingType: 'SniEnabled'
+  }
+]
+param apiCustomDomains = [
+  {
+    name: 'api.atmoguard.debertjamie.com'
+    certificateId: '/subscriptions/42ce8187-0c9c-44df-aa6a-3a3364730fee/resourceGroups/rg-atmoguard-stg/providers/Microsoft.App/managedEnvironments/cae-atmoguard-stg/managedCertificates/mc-cae-atmoguard--api-atmoguard-de-7689'
+    bindingType: 'SniEnabled'
+  }
+]
 // Diisi dari GitHub Secrets environment staging (lihat .github/workflows/infra.yml).
 param apiSecrets = {
   'clerk-secret-key': readEnvironmentVariable('CLERK_SECRET_KEY', '')
