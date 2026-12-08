@@ -417,8 +417,9 @@ const handlers: Record<EndpointName, Handler> = {
         detectedAt: iso(startOfHour() - (2 + i * 5) * HOUR),
         direction: i === 0 ? "tenggara" : "timur",
         hotspotCount: i === 0 ? 12 : 4,
-        windToward: i === 0,
-        summary: i === 0 ? fixtures.fixtureHaze.events[0]!.summary : "Saat ini angin tidak bertiup dari titik api ke arah kotamu.",
+        windToward: true,
+        large: i === 0,
+        summary: i === 0 ? fixtures.fixtureHaze.events[0]!.summary : "Titik api kecil. Asapnya kemungkinan tidak sampai ke kotamu.",
       })),
     };
   },

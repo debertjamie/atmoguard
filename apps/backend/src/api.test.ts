@@ -261,25 +261,37 @@ test("Haze: hotspots near the city are grouped, named by direction, and checked 
   assert.equal(windCarriesToward(fire, city, { speedKmh: 0.2, directionDeg: 140 }), false);
 
   const at = "2026-12-08T06:00:00.000Z";
+  // Kelompok besar di tenggara: 5 titik, total 60 MW.
+  const big = [0, 1, 2, 3, 4].map((i) => ({
+    lat: -2.65 - i * 0.005,
+    lon: 114.25 + i * 0.005,
+    detectedAt: i === 4 ? "2026-12-08T07:00:00.000Z" : at,
+    frp: 12,
+  }));
   const events = buildHazeEvents(
     city,
     [
-      { ...fire, detectedAt: at },
-      { lat: -2.66, lon: 114.26, detectedAt: "2026-12-08T07:00:00.000Z" },
-      { lat: -1.5, lon: 113.9, detectedAt: at },
-      { lat: 3, lon: 100, detectedAt: at }, // di luar 300 km
+      ...big,
+      { lat: -1.9, lon: 113.9, detectedAt: at, frp: 3 }, // kecil tapi lebih dekat
+      ...[0, 1, 2, 3, 4].map((i) => ({ lat: -1.1 - i * 0.01, lon: 113.9, detectedAt: at, frp: 2 })), // 5 titik, hanya 10 MW
+      { lat: 3, lon: 100, detectedAt: at, frp: 100 }, // di luar 300 km
     ],
     { speedKmh: 15, directionDeg: 140 },
   );
   assert.equal(HazeResponseSchema.safeParse({ ...city, events }).success, true);
-  assert.equal(events.length, 2);
-  assert.equal(events[0]!.hotspotCount, 2);
+  assert.equal(events.length, 3);
+  // Kelompok besar tampil pertama walau bukan yang terdekat.
+  assert.equal(events[0]!.large, true);
+  assert.equal(events[0]!.hotspotCount, 5);
   assert.equal(events[0]!.direction, "tenggara");
   assert.equal(events[0]!.windToward, true);
   assert.equal(events[0]!.detectedAt, "2026-12-08T07:00:00.000Z");
+  assert.match(events[0]!.summary, /Asap mungkin sampai/);
+  assert.equal(events[1]!.large, false);
   assert.equal(events[1]!.direction, "utara");
-  assert.equal(events[1]!.windToward, false);
-  assert.equal(buildHazeEvents(city, [{ ...fire, detectedAt: at }], null)[0]!.windToward, null);
+  assert.match(events[1]!.summary, /Titik api kecil/);
+  assert.equal(events[2]!.large, false); // FRP terlalu kecil
+  assert.equal(buildHazeEvents(city, big, null)[0]!.windToward, null);
 });
 
 test("Advice rules: plan windows and school decisions follow AQI bands", () => {

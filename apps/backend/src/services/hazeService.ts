@@ -10,12 +10,17 @@ const ANGLE_TOLERANCE_DEG = 30;
 const HOTSPOT_TTL_MS = 10 * 60 * 1000;
 const PAGE = 1000;
 const MAX_PAGES = 30;
+// Kelompok sebesar ini yang di uji 109 kejadian benar-benar menaikkan PM2.5 kota (build_haze_events.py).
+const MIN_HOTSPOTS = 5;
+const MIN_FRP_MW = 50;
 const DIRECTIONS = ["utara", "timur laut", "timur", "tenggara", "selatan", "barat daya", "barat", "barat laut"];
 
 export interface StoredHotspot {
   lat: number;
   lon: number;
   detectedAt: string;
+  /** Daya radiasi api (MW), `null` bila FIRMS tidak mengirimnya */
+  frp: number | null;
 }
 
 export interface Wind {
@@ -66,7 +71,7 @@ export function windCarriesToward(fire: { lat: number; lon: number }, city: { la
   return diff <= ANGLE_TOLERANCE_DEG && wind.speedKmh > 0.5 && distanceKm <= reachKm;
 }
 
-/** Kelompokkan titik api dalam radius 300 km per sel 0,25°, terdekat dulu. */
+/** Kelompokkan titik api dalam radius 300 km per sel 0,25°. Kelompok besar dulu, lalu yang terdekat. */
 export function buildHazeEvents(
   city: { lat: number; lon: number },
   hotspots: StoredHotspot[],
@@ -86,11 +91,18 @@ export function buildHazeEvents(
         lon: Math.round((points.reduce((s, p) => s + p.lon, 0) / points.length) * 1e4) / 1e4,
       };
       const detectedAt = points.map((p) => p.detectedAt).reduce((a, b) => (a > b ? a : b));
-      return { center, count: points.length, detectedAt, distanceKm: haversineKm(city.lat, city.lon, center.lat, center.lon) };
+      const frpMw = points.reduce((sum, p) => sum + (p.frp ?? 0), 0);
+      return {
+        center,
+        count: points.length,
+        detectedAt,
+        large: points.length >= MIN_HOTSPOTS && frpMw >= MIN_FRP_MW,
+        distanceKm: haversineKm(city.lat, city.lon, center.lat, center.lon),
+      };
     })
-    .sort((a, b) => a.distanceKm - b.distanceKm)
+    .sort((a, b) => Number(b.large) - Number(a.large) || a.distanceKm - b.distanceKm)
     .slice(0, MAX_EVENTS)
-    .map(({ center, count, detectedAt, distanceKm }, i) => {
+    .map(({ center, count, detectedAt, large, distanceKm }, i) => {
       const windToward = wind ? windCarriesToward(center, city, wind) : null;
       return {
         id: i + 1,
@@ -100,8 +112,10 @@ export function buildHazeEvents(
         distanceKm: Math.round(distanceKm * 10) / 10,
         direction: compassName(bearingDeg(city, center)),
         windToward,
-        summary:
-          windToward === null
+        large,
+        summary: !large
+          ? "Titik api kecil. Asapnya kemungkinan tidak sampai ke kotamu."
+          : windToward === null
             ? "Data angin belum bisa diambil, jadi arah asap belum diketahui."
             : windToward
               ? "Angin bertiup dari titik api ke arah kotamu. Asap mungkin sampai, tetapi waktunya belum bisa diperkirakan."
@@ -122,7 +136,7 @@ async function recentHotspots(now = Date.now()): Promise<StoredHotspot[]> {
   for (let page = 0; page < MAX_PAGES; page++) {
     const { data, error } = await getSupabaseClient()
       .from("fire_hotspots")
-      .select("detected_at, geom, confidence")
+      .select("detected_at, geom, confidence, frp")
       .gte("detected_at", since)
       .order("hotspot_id")
       .range(page * PAGE, page * PAGE + PAGE - 1);
@@ -130,7 +144,7 @@ async function recentHotspots(now = Date.now()): Promise<StoredHotspot[]> {
     for (const row of data ?? []) {
       if (row.confidence === "low") continue; // keyakinan rendah VIIRS sering bukan kebakaran
       const point = parsePoint(row.geom);
-      if (point) hotspots.push({ ...point, detectedAt: new Date(row.detected_at).toISOString() });
+      if (point) hotspots.push({ ...point, detectedAt: new Date(row.detected_at).toISOString(), frp: row.frp });
     }
     if (!data || data.length < PAGE) break;
   }

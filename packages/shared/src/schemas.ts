@@ -354,6 +354,8 @@ export const HazeEventSchema = z.object({
   direction: z.string(),
   /** Angin saat ini bertiup dari titik api ke arah kota. `null` bila data angin gagal diambil. */
   windToward: z.boolean().nullable(),
+  /** Minimal 5 titik dengan total FRP minimal 50 MW. Kelompok lebih kecil jarang membuat asap sampai ke kota. */
+  large: z.boolean(),
   summary: z.string(),
 });
 export type HazeEvent = z.infer<typeof HazeEventSchema>;
