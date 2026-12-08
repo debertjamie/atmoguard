@@ -103,7 +103,11 @@ def predict_and_trigger(
         projected_aqi = max(0, round(float(_LOADED_MODEL.predict(input_data)[0])))
         projection_source = "mlr_model"
     else:
-        raw_time = current_data.get("Waktu") or pd.Timestamp.now(tz="UTC").floor("h")
+        raw_time = (
+            current_data.get("Waktu")
+            if isinstance(current_data, dict)
+            else (current_data.get("Waktu", None))
+        )
         if raw_time is None or pd.isna(raw_time):
             raw_time = pd.Timestamp.now(tz="UTC").floor("h")
         projected_aqi = _fetch_open_meteo_aqi_forecast(

@@ -3,6 +3,7 @@ import sys
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
+import pytest
 from fastapi.testclient import TestClient
 
 ML_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -17,6 +18,7 @@ from air_quality import (
 )
 from haze_eta import backtest_haze_eta, estimate_haze_eta
 from main import app
+from notifications.projection_trigger import predict_and_trigger
 from recommendations import get_health_recommendation
 
 client = TestClient(app)
@@ -246,82 +248,58 @@ def test_haze_eta_close_hotspot():
     )
 
 
-@patch("notifications.projection_trigger._LOADED_MODEL", None)
-@patch(
-    "notifications.projection_trigger._fetch_open_meteo_aqi_forecast", return_value=120
+@pytest.mark.parametrize(
+    (
+        "current_aqi",
+        "projected_aqi",
+        "threshold_aqi",
+        "expected_alert_type",
+        "forbidden_message_substring",
+    ),
+    [
+        (80, 120, 100, "WARNING_THRESHOLD", "stabil"),
+        (177, 218, 100, "WARNING_WORSENING", "stabil"),
+        (50, 100, 150, "ALERT_RAPID_SPIKE", None),
+        (180, 170, 100, None, "stabil"),
+        (60, 65, 100, None, None),
+    ],
 )
-def test_predict_and_trigger_warning_threshold(mock_forecast):
-    from notifications.projection_trigger import predict_and_trigger
-
+@patch("notifications.projection_trigger._LOADED_MODEL", None)
+def test_predict_and_trigger_scenarios(
+    current_aqi,
+    projected_aqi,
+    threshold_aqi,
+    expected_alert_type,
+    forbidden_message_substring,
+):
     current_data = {
-        "AQI_US": 80,
+        "AQI_US": current_aqi,
         "PM2.5 (µg/m³)": 20.0,
         "PM10 (µg/m³)": 35.0,
         "O3 (µg/m³)": 40.0,
         "CO2 (ppm)": 420.0,
     }
-    res = predict_and_trigger(
-        lat=-6.2088,
-        lon=106.8456,
-        forecast_hours=3,
-        threshold_aqi=100,
-        current_data=current_data,
-    )
-    assert res is not None
-    assert res["triggered"] is True
-    assert res["alert_type"] == "WARNING_THRESHOLD"
+
+    with patch(
+        "notifications.projection_trigger._fetch_open_meteo_aqi_forecast",
+        return_value=projected_aqi,
+    ) as mock_forecast:
+        res = predict_and_trigger(
+            lat=-6.2088,
+            lon=106.8456,
+            forecast_hours=3,
+            threshold_aqi=threshold_aqi,
+            current_data=current_data,
+        )
+
     assert mock_forecast.call_count == 1
-
-
-@patch("notifications.projection_trigger._LOADED_MODEL", None)
-@patch(
-    "notifications.projection_trigger._fetch_open_meteo_aqi_forecast", return_value=218
-)
-def test_predict_and_trigger_warning_worsening(mock_forecast):
-    from notifications.projection_trigger import predict_and_trigger
-
-    current_data = {
-        "AQI_US": 177,
-        "PM2.5 (µg/m³)": 70.0,
-        "PM10 (µg/m³)": 90.0,
-        "O3 (µg/m³)": 50.0,
-        "CO2 (ppm)": 450.0,
-    }
-    res = predict_and_trigger(
-        lat=-6.2088,
-        lon=106.8456,
-        forecast_hours=3,
-        threshold_aqi=100,
-        current_data=current_data,
-    )
     assert res is not None
-    assert res["triggered"] is True
-    assert res["alert_type"] == "WARNING_WORSENING"
-    assert mock_forecast.call_count == 1
+    if forbidden_message_substring:
+        assert forbidden_message_substring not in res["message"].lower()
 
-
-@patch("notifications.projection_trigger._LOADED_MODEL", None)
-@patch(
-    "notifications.projection_trigger._fetch_open_meteo_aqi_forecast", return_value=100
-)
-def test_predict_and_trigger_rapid_spike(mock_forecast):
-    from notifications.projection_trigger import predict_and_trigger
-
-    current_data = {
-        "AQI_US": 50,
-        "PM2.5 (µg/m³)": 12.0,
-        "PM10 (µg/m³)": 20.0,
-        "O3 (µg/m³)": 30.0,
-        "CO2 (ppm)": 410.0,
-    }
-    res = predict_and_trigger(
-        lat=-6.2088,
-        lon=106.8456,
-        forecast_hours=3,
-        threshold_aqi=150,
-        current_data=current_data,
-    )
-    assert res is not None
-    assert res["triggered"] is True
-    assert res["alert_type"] == "ALERT_RAPID_SPIKE"
-    assert mock_forecast.call_count == 1
+    if expected_alert_type is None:
+        assert res.get("alert_type") in (None, "NONE")
+        assert not res.get("triggered")
+    else:
+        assert res.get("triggered") is True
+        assert res.get("alert_type") == expected_alert_type
