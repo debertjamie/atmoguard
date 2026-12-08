@@ -25,7 +25,8 @@ export function HazePage() {
 
   const failed = [haze, current, here].find((r) => r.status === "error" && !(r === here && locationId !== null));
   const events = haze.data?.events;
-  const toward = events?.some((e) => e.windToward) ?? false;
+  // Hanya kelompok besar yang angin bawa ke kota yang dianggap bisa membawa asap.
+  const toward = events?.some((e) => e.large && e.windToward) ?? false;
 
   return (
     <div className="mx-auto w-full max-w-2xl px-5 pb-10 pt-8 sm:px-6 lg:px-8">
@@ -65,12 +66,12 @@ export function HazePage() {
           <h1 className="mt-2 text-3xl font-bold text-balance">
             {toward
               ? `Asap dari titik api bisa menuju ${location.name}`
-              : `Ada titik api di sekitar ${location.name}, tetapi angin tidak ke arah kotamu`}
+              : `Ada titik api di sekitar ${location.name}, tetapi asapnya kemungkinan tidak sampai`}
           </h1>
           <p className="mt-3 text-lg">
             {toward
               ? "Waktu tibanya belum bisa diperkirakan. Tutup jendela dan pakai masker kalau keluar rumah."
-              : "Arah angin bisa berubah. Cek lagi nanti, dan pakai masker kalau mencium bau asap."}
+              : "Titik apinya kecil atau angin tidak ke arah kotamu. Arah angin bisa berubah, jadi cek lagi nanti dan pakai masker kalau mencium bau asap."}
           </p>
           <HazeMap location={location} events={events} />
           <ol className="mt-6 divide-y divide-foreground/15 border-y border-foreground/15">

@@ -132,6 +132,7 @@ export const fixtureHaze: HazeResponse = {
       distanceKm: 61.4,
       direction: "tenggara",
       windToward: true,
+      large: true,
       summary:
         "Angin bertiup dari titik api ke arah kotamu. Asap mungkin sampai, tetapi waktunya belum bisa diperkirakan.",
     },
