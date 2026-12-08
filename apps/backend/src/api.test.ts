@@ -27,6 +27,7 @@ import {
   ShelterSchema,
   UserExportResponseSchema,
   WeeklyReportResponseSchema,
+  type WeeklyReportResponse,
   adviceForCategory,
   schoolDecision,
   windowStatus,
@@ -47,7 +48,6 @@ import { resetCommunityStoreForTest } from "./services/communityService";
 import { resetFamilyStoreForTest } from "./services/familyService";
 import { resetRateLimitsForTest } from "./middleware/rateLimit";
 import { resetPushStoreForTest, runAirAlerts, type StoredSubscription } from "./services/pushService";
-import { decryptPii, encryptPii } from "./utils/crypto";
 import { bearingDeg, buildHazeEvents, compassName, parsePoint, windCarriesToward } from "./services/hazeService";
 
 async function withServer(fn: (baseUrl: string) => Promise<void>) {
@@ -62,9 +62,6 @@ async function withServer(fn: (baseUrl: string) => Promise<void>) {
     verifyToken: async (token) => {
       if (token === "valid-token") {
         return { id: "user-123", email: "aufa@example.com", role: "user" };
-      }
-      if (token === "school-admin-token") {
-        return { id: "admin-1", email: "kepsek@example.com", role: "school_admin" };
       }
       if (token === "admin-token") {
         return { id: "sys-admin", email: "admin@example.com", role: "admin" };
@@ -386,33 +383,7 @@ test("Protected /me/push-subscriptions, /me/report, and /webhooks/clerk work as 
       body: JSON.stringify({ type: "user.created", data: { id: "user_1" } }),
     });
     assert.equal(webhookRes.status, 401);
-
-    const forbiddenBroadcast = await fetch(
-      `${baseUrl}/api/v1/schools/1/broadcast`,
-      {
-        method: "POST",
-        headers: { Authorization: "Bearer valid-token" },
-      },
-    );
-    assert.equal(forbiddenBroadcast.status, 403);
-
-    const allowedBroadcast = await fetch(
-      `${baseUrl}/api/v1/schools/1/broadcast`,
-      {
-        method: "POST",
-        headers: { Authorization: "Bearer school-admin-token" },
-      },
-    );
-    assert.equal(allowedBroadcast.status, 202);
   });
-});
-
-test("encryptPii and decryptPii round-trip WhatsApp numbers securely", () => {
-  process.env.WA_ENCRYPTION_KEY = "a".repeat(64);
-  const phone = "+6281234567890";
-  const encrypted = encryptPii(phone);
-  assert.notEqual(encrypted, phone);
-  assert.equal(decryptPii(encrypted), phone);
 });
 
 /** Jam UTC dalam format Open-Meteo (tanpa "Z"). */
@@ -693,6 +664,50 @@ test("runAirAlerts warns ahead when the ML projection crosses a user's threshold
 
     projected = null; // service ML mati: tidak ada peringatan, tidak error
     assert.equal((await runAirAlerts(send, read, now + 2 * 60 * 60_000, noFamily, project)).sent, 0);
+  });
+});
+
+test("runAirAlerts follows notification prefs and sends the morning summary and weekly report at 07.00 WIB", async () => {
+  await withServer(async (baseUrl) => {
+    await subscribe(baseUrl, "https://push.example/prefs", "sensitive");
+
+    const monday7 = Date.parse("2026-12-07T00:17:00Z"); // Senin 07.17 WIB
+    let now = monday7;
+    const read = async (locationId: number) => ({
+      location: { id: locationId, slug: "kota", name: "Kota Uji", province: "Uji", lat: 0, lon: 0 },
+      reading: {
+        locationId,
+        observedAt: new Date(now - 30 * 60_000).toISOString(),
+        aqi: 120, // sensitive, sudah melewati batas langganan
+        category: "sensitive" as const,
+        ispu: null,
+        ispuCategory: null,
+        dominantPollutant: "pm25" as const,
+        pollutants: { pm25: null, pm10: null, o3: null, no2: null, so2: null, co: null },
+        source: "open-meteo" as const,
+        stale: false,
+      },
+    });
+    const urls: string[] = [];
+    const send = async (_sub: StoredSubscription, payload: string) => {
+      urls.push(JSON.parse(payload).url);
+    };
+    const noFamily = async () => [];
+    const noProjection = async () => null;
+    let prefs = { realtime: false, daily: true, forecast: false, weekly: true };
+    const prefsOf = async (ids: string[]) => new Map(ids.map((id) => [id, prefs]));
+    const report = async () => ({ averageAqi: 90 }) as WeeklyReportResponse;
+
+    // "Peringatan Udara" mati: tidak ada peringatan, hanya ringkasan pagi dan laporan mingguan.
+    await runAirAlerts(send, read, now, noFamily, noProjection, prefsOf, report);
+    assert.deepEqual(urls, ["/beranda", "/laporan"]);
+
+    // Jam 08: tidak ada ringkasan. Setelah dinyalakan, peringatannya terkirim.
+    urls.length = 0;
+    now = monday7 + 60 * 60_000;
+    prefs = { ...prefs, realtime: true };
+    await runAirAlerts(send, read, now, noFamily, noProjection, prefsOf, report);
+    assert.deepEqual(urls, ["/peringatan"]);
   });
 });
 

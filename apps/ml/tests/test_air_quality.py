@@ -85,6 +85,17 @@ def test_health_endpoint():
     assert data["service"] == "atmoguard-ml"
 
 
+def test_predict_without_location_is_rejected():
+    assert client.post("/predict", json={}).status_code == 422
+
+
+@patch("requests.get")
+def test_predict_unknown_city_is_not_replaced_by_another_city(mock_get):
+    mock_get.return_value.json.return_value = {}
+    response = client.post("/predict", json={"city": "Kota Tidak Ada"})
+    assert response.status_code == 404
+
+
 @patch("notifications.projection_trigger._LOADED_MODEL", None)
 @patch("requests.get")
 def test_predict_endpoint_with_open_meteo_plus_3h_forecast(mock_get):

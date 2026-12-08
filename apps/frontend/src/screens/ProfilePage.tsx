@@ -17,7 +17,7 @@ const PREF_ROWS: { key: keyof NotificationPrefs; title: string; subtitle: string
   { key: "realtime", title: "Peringatan Udara", subtitle: "Saat udara di kotamu memburuk" },
   { key: "daily", title: "Ringkasan Pagi", subtitle: "Ringkasan harian pukul 07.00" },
   { key: "forecast", title: "Peringatan Prakiraan", subtitle: "Peringatan dini hari dengan udara buruk" },
-  { key: "weekly", title: "Laporan Mingguan", subtitle: "Ringkasan kualitas udara" },
+  { key: "weekly", title: "Laporan Mingguan", subtitle: "Setiap Senin pukul 07.00" },
 ];
 
 export function ProfilePage() {
@@ -123,8 +123,9 @@ export function ProfilePage() {
   return (
     <div className="mx-auto w-full max-w-2xl px-5 pb-10 pt-12 sm:px-6 lg:px-8">
       <h1 className="text-3xl font-bold">Profil</h1>
-      <p className="mt-5 text-xl font-bold">{profile.displayName}</p>
-      <p className="truncate text-slate">{profile.email}</p>
+      {/* Nama dan email dari akun Clerk. Profil di server bisa masih berisi nama sementara. */}
+      <p className="mt-5 text-xl font-bold">{user?.displayName || profile.displayName}</p>
+      <p className="truncate text-slate">{user?.email || profile.email}</p>
 
       <Section title="Akun">
         {location.data && <Row label="Lokasi" value={`${location.data.location.name}, ${location.data.location.province}`} />}
