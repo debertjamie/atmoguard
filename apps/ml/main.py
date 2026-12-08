@@ -22,7 +22,7 @@ from recommendations import get_health_recommendation
 
 app = FastAPI(
     title="AtmoGuard ML Service",
-    description="API prediksi kualitas udara (US AQI & ISPU), proyeksi MLR, dan rekomendasi kesehatan.",
+    description="API prediksi kualitas udara (US AQI & ISPU), proyeksi AQI +3 jam, dan rekomendasi kesehatan.",
     version="1.0.0",
 )
 
@@ -44,7 +44,7 @@ class PredictRequest(BaseModel):
 
 @app.get("/health")
 def health_check():
-    """Endpoint pengecekan status layanan dan ketersediaan model MLR."""
+    """Endpoint pengecekan status layanan dan ketersediaan model prakiraan AQI."""
     return {
         "status": "ok",
         "service": "atmoguard-ml",

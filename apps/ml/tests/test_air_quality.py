@@ -18,6 +18,7 @@ from air_quality import (
 )
 from haze_eta import backtest_haze_eta, estimate_haze_eta
 from main import app
+from notifications.features import FEATURE_COLUMNS, add_target, build_features
 from notifications.projection_trigger import predict_and_trigger
 from recommendations import get_health_recommendation
 
@@ -83,6 +84,7 @@ def test_health_endpoint():
     assert data["service"] == "atmoguard-ml"
 
 
+@patch("notifications.projection_trigger._LOADED_MODEL", None)
 @patch("requests.get")
 def test_predict_endpoint_with_open_meteo_plus_3h_forecast(mock_get):
     now_utc = pd.Timestamp.now(tz="UTC").floor("h")
@@ -194,6 +196,9 @@ def test_haze_eta_endpoint_mocked(mock_get):
             "target_longitude": 106.8456,
             "source_latitude": -5.2088,
             "source_longitude": 106.8456,
+            # Backend mengirim null bila tidak ada angin manual, jadi angin diambil dari Open-Meteo.
+            "wind_speed_kmh": None,
+            "wind_direction_deg": None,
         },
     )
     assert response.status_code == 200
@@ -248,58 +253,128 @@ def test_haze_eta_close_hotspot():
     )
 
 
-@pytest.mark.parametrize(
-    (
-        "current_aqi",
-        "projected_aqi",
-        "threshold_aqi",
-        "expected_alert_type",
-        "forbidden_message_substring",
-    ),
-    [
-        (80, 120, 100, "WARNING_THRESHOLD", "stabil"),
-        (177, 218, 100, "WARNING_WORSENING", "stabil"),
-        (50, 100, 150, "ALERT_RAPID_SPIKE", None),
-        (180, 170, 100, None, "stabil"),
-        (60, 65, 100, None, None),
-    ],
-)
-@patch("notifications.projection_trigger._LOADED_MODEL", None)
-def test_predict_and_trigger_scenarios(
-    current_aqi,
-    projected_aqi,
-    threshold_aqi,
-    expected_alert_type,
-    forbidden_message_substring,
-):
-    current_data = {
-        "AQI_US": current_aqi,
-        "PM2.5 (µg/m³)": 20.0,
-        "PM10 (µg/m³)": 35.0,
-        "O3 (µg/m³)": 40.0,
+def _current(aqi: int) -> dict:
+    # Tanpa "Waktu", sekaligus menguji waktu dasar jatuh ke jam sekarang.
+    return {
+        "AQI_US": aqi,
+        "PM2.5 (µg/m³)": 40.0,
+        "PM10 (µg/m³)": 60.0,
+        "O3 (µg/m³)": 50.0,
         "CO2 (ppm)": 420.0,
     }
 
-    with patch(
-        "notifications.projection_trigger._fetch_open_meteo_aqi_forecast",
-        return_value=projected_aqi,
-    ) as mock_forecast:
+
+@pytest.mark.parametrize(
+    ("current", "projected", "threshold", "alert_type"),
+    [
+        (80, 120, 100, "WARNING_THRESHOLD"),
+        (177, 218, 100, "WARNING_WORSENING"),
+        (50, 100, 150, "ALERT_RAPID_SPIKE"),
+        (180, 170, 100, "NONE"),
+        (60, 65, 100, "NONE"),
+    ],
+)
+def test_predict_and_trigger_alert_types(current, projected, threshold, alert_type):
+    with (
+        patch("notifications.projection_trigger._LOADED_MODEL", None),
+        patch(
+            "notifications.projection_trigger._fetch_open_meteo_aqi_forecast",
+            return_value=projected,
+        ),
+    ):
         res = predict_and_trigger(
-            lat=-6.2088,
-            lon=106.8456,
-            forecast_hours=3,
-            threshold_aqi=threshold_aqi,
-            current_data=current_data,
+            0.0, 100.0, threshold_aqi=threshold, current_data=_current(current)
         )
-
-    assert mock_forecast.call_count == 1
     assert res is not None
-    if forbidden_message_substring:
-        assert forbidden_message_substring not in res["message"].lower()
+    assert res["alert_type"] == alert_type
+    assert res["triggered"] == (alert_type != "NONE")
+    if current >= threshold and alert_type == "NONE":
+        assert "stabil" not in res["message"]
 
-    if expected_alert_type is None:
-        assert res.get("alert_type") in (None, "NONE")
-        assert not res.get("triggered")
-    else:
-        assert res.get("triggered") is True
-        assert res.get("alert_type") == expected_alert_type
+
+def _hours(
+    n: int, aqi_start: int = 60, end: pd.Timestamp | None = None
+) -> pd.DataFrame:
+    end = end if end is not None else pd.Timestamp.now(tz="UTC").floor("h")
+    times = pd.date_range(end=end, periods=n, freq="h")
+    return pd.DataFrame(
+        {
+            "time": times.strftime("%Y-%m-%dT%H:%M"),
+            "pm2_5": [20.0 + i for i in range(n)],
+            "pm10": 30.0,
+            "ozone": 40.0,
+            "us_aqi": [aqi_start + 2 * i for i in range(n)],
+            "wind_speed_10m": 10.0,
+            "wind_direction_10m": 90.0,
+            "relative_humidity_2m": 80.0,
+        }
+    )
+
+
+def test_build_features_uses_real_previous_hours():
+    raw = _hours(8, end=pd.Timestamp("2026-09-01T05:00", tz="UTC"))
+    raw = raw.drop(index=3)  # satu jam hilang
+    df = build_features(raw)
+    assert len(df) == 8  # jam yang hilang tetap ada sebagai baris kosong
+    last = df.iloc[-1]
+    assert last["aqi_lag1"] == 72 and last["aqi_lag6"] == 62
+    assert pd.isna(
+        df.iloc[4]["aqi_lag1"]
+    )  # jam sebelumnya hilang, bukan diambil dari dua jam lalu
+    assert last["aqi_diff3"] == 6
+    # 05.00 UTC = 12.00 WIB, angin dari timur (90 derajat) masuk seluruhnya ke komponen u.
+    assert abs(last["hour_cos"] - (-1.0)) < 1e-9
+    assert abs(last["wind_u"] - 10.0) < 1e-9 and abs(last["wind_v"]) < 1e-9
+    assert add_target(df).iloc[-4]["target_delta"] == 6
+
+
+class _FixedDelta:
+    def predict(self, x):
+        assert list(x.columns) == FEATURE_COLUMNS
+        return [12.0] * len(x)
+
+
+_CURRENT = {
+    "AQI_US": 74,
+    "PM2.5 (µg/m³)": 27.0,
+    "PM10 (µg/m³)": 30.0,
+    "O3 (µg/m³)": 40.0,
+}
+
+
+def test_predict_and_trigger_uses_model_change_on_top_of_current_aqi():
+    bundle = {"model": _FixedDelta(), "horizon_hours": 3}
+    with (
+        patch("notifications.projection_trigger._LOADED_MODEL", bundle),
+        patch(
+            "notifications.projection_trigger._fetch_recent_hours",
+            return_value=_hours(8),
+        ),
+        patch(
+            "notifications.projection_trigger._fetch_open_meteo_aqi_forecast"
+        ) as cams,
+    ):
+        res = predict_and_trigger(0.0, 100.0, threshold_aqi=150, current_data=_CURRENT)
+    assert res["source"] == "gbm_model"
+    assert (
+        res["projected_aqi"] == 74 + 12
+    )  # AQI jam terakhir 74, ditambah perubahan dari model
+    cams.assert_not_called()
+
+
+def test_predict_and_trigger_falls_back_to_cams_without_full_history():
+    bundle = {"model": _FixedDelta(), "horizon_hours": 3}
+    with (
+        patch("notifications.projection_trigger._LOADED_MODEL", bundle),
+        patch(
+            "notifications.projection_trigger._fetch_recent_hours",
+            return_value=_hours(3),
+        ),
+        patch(
+            "notifications.projection_trigger._fetch_open_meteo_aqi_forecast",
+            return_value=95,
+        ),
+    ):
+        res = predict_and_trigger(0.0, 100.0, threshold_aqi=150, current_data=_CURRENT)
+    assert res["source"] == "open_meteo_forecast"
+    assert res["projected_aqi"] == 95

@@ -158,6 +158,11 @@ if __name__ == "__main__":
     events = fetch_historical_events(sample_cases)
     metrics = evaluate_events(events)
 
+    # actual_eta_hours di atas adalah perkiraan, bukan hasil pengamatan, jadi MAE belum mengukur akurasi.
+    print(
+        "CATATAN: waktu tiba acuan masih perkiraan, bukan hasil pengamatan. "
+        "Angka MAE/RMSE di bawah hanya ilustrasi, bukan ukuran akurasi model."
+    )
     print("=== Evaluation Metrics ===")
     print(json.dumps(metrics, indent=2))
 
