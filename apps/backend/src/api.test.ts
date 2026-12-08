@@ -650,6 +650,52 @@ test("runAirAlerts sends once per day and category, respects thresholds, and dro
   });
 });
 
+test("runAirAlerts warns ahead when the ML projection crosses a user's threshold", async () => {
+  await withServer(async (baseUrl) => {
+    await subscribe(baseUrl, "https://push.example/sensitive", "sensitive");
+    await subscribe(baseUrl, "https://push.example/hazardous", "hazardous");
+
+    const now = Date.parse("2026-12-07T05:00:00Z");
+    const read = async (locationId: number) => ({
+      location: { id: locationId, slug: "kota", name: "Kota Uji", province: "Uji", lat: 0, lon: 0 },
+      reading: {
+        locationId,
+        observedAt: new Date(now - 30 * 60_000).toISOString(),
+        aqi: 80, // moderate
+        category: "moderate" as const,
+        ispu: null,
+        ispuCategory: null,
+        dominantPollutant: "pm25" as const,
+        pollutants: { pm25: null, pm10: null, o3: null, no2: null, so2: null, co: null },
+        source: "open-meteo" as const,
+        stale: false,
+      },
+    });
+    const sent: string[] = [];
+    const send = async (_sub: StoredSubscription, payload: string) => {
+      sent.push(payload);
+    };
+    let calls = 0;
+    let projected: number | null = 160; // unhealthy
+    const project = async () => {
+      calls++;
+      return projected;
+    };
+    const noFamily = async () => [];
+
+    const first = await runAirAlerts(send, read, now, noFamily, project);
+    assert.equal(first.sent, 1); // hanya yang batasnya "sensitive"
+    assert.equal(calls, 1); // satu kali per kota
+    assert.match(JSON.parse(sent[0]!).title, /diperkirakan memburuk/);
+    assert.match(JSON.parse(sent[0]!).body, /AQI bisa sekitar 160/);
+
+    assert.equal((await runAirAlerts(send, read, now + 60 * 60_000, noFamily, project)).sent, 0);
+
+    projected = null; // service ML mati: tidak ada peringatan, tidak error
+    assert.equal((await runAirAlerts(send, read, now + 2 * 60 * 60_000, noFamily, project)).sent, 0);
+  });
+});
+
 const ADMIN_HEADERS = { Authorization: "Bearer admin-token", "Content-Type": "application/json" };
 const USER_HEADERS = { Authorization: "Bearer valid-token", "Content-Type": "application/json" };
 

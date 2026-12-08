@@ -25,6 +25,9 @@ param backendImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworl
 @description('Container image for frontend web')
 param frontendImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 
+@description('Container image for the ML service')
+param mlImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
+
 @description('Use internal ingress for ACA (false for staging budget profile)')
 param internalIngress bool = false
 
@@ -92,6 +95,7 @@ module aca 'modules/aca.bicep' = {
     acrLoginServer: acr.properties.loginServer
     backendImage: backendImage
     frontendImage: frontendImage
+    mlImage: mlImage
     internalIngress: internalIngress
     acrName: acr.name
     webCustomDomains: webCustomDomains

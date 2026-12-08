@@ -70,9 +70,8 @@ jobs:
     if: github.event_name != 'pull_request' && vars.AZURE_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     strategy:
-      max-parallel: 1        # staging dulu, lalu production
       matrix:
-        env: [staging, production]
+        env: [staging]       # satu lingkungan saja, dipakai pengguna lewat custom domain
     environment: ${{ matrix.env }}
     steps:
       - uses: actions/checkout@v7
@@ -96,7 +95,7 @@ jobs:
         run: |
           # Pertahankan image yang sedang jalan, kalau tidak aplikasi kembali ke image contoh.
           images=()
-          for pair in api:backendImage web:frontendImage; do
+          for pair in api:backendImage web:frontendImage ml:mlImage; do
             image=$(az containerapp show -n "ca-atmoguard-${pair%%:*}-${{ vars.ENV_SUFFIX }}" -g "${{ vars.RESOURCE_GROUP }}" \
               --query 'properties.template.containers[0].image' -o tsv 2>/dev/null || true)
             if [ -n "$image" ]; then images+=(--parameters "${pair#*:}=$image"); fi
