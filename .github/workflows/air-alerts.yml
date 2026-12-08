@@ -1,0 +1,46 @@
+name: Air data and alerts
+
+# Setiap jam: ambil data udara terbaru dari Open-Meteo dan titik api NASA FIRMS, lalu kirim Web Push ke pengguna yang udaranya melewati batas.
+# Dijalankan dari luar karena API bisa tidur (minReplicas 0), jadi setInterval di dalam API tidak bisa diandalkan.
+# Kebutuhan di environment staging: vars.API_URL dan secrets.CRON_SECRET
+# (nilainya sama dengan secret CRON_SECRET yang dipakai workflow Infra).
+
+on:
+  schedule:
+    - cron: '17 * * * *' # menit 17, setelah data AQI per jam biasanya tersedia
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: Data dan peringatan (staging)
+    if: vars.AZURE_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 10
+    env:
+      API_URL: ${{ vars.API_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+    steps:
+      - name: Ambil data udara
+        run: |
+          # API bisa sedang tidur, jadi beri waktu bangun dan coba ulang.
+          curl -fsS --retry 3 --retry-all-errors --retry-delay 10 --max-time 120 \
+            -X POST "$API_URL/api/v1/internal/ingest" \
+            -H "x-cron-secret: $CRON_SECRET"
+
+      - name: Ambil titik api NASA FIRMS
+        # Langkah ini boleh gagal: data udara dan peringatan tetap jalan tanpa titik api.
+        continue-on-error: true
+        run: |
+          curl -fsS --retry 2 --retry-all-errors --retry-delay 10 --max-time 120 \
+            -X POST "$API_URL/api/v1/internal/firms" \
+            -H "x-cron-secret: $CRON_SECRET"
+
+      - name: Kirim peringatan
+        run: |
+          curl -fsS --retry 3 --retry-all-errors --retry-delay 10 --max-time 90 \
+            -X POST "$API_URL/api/v1/internal/air-alerts" \
+            -H "x-cron-secret: $CRON_SECRET"

@@ -28,6 +28,13 @@ param frontendImage string = 'mcr.microsoft.com/azuredocs/containerapps-hellowor
 @description('Use internal ingress for ACA (false for staging budget profile)')
 param internalIngress bool = false
 
+@description('Custom domains of the web app: [{ name, certificateId, bindingType }]')
+param webCustomDomains array = []
+
+@description('Backend secrets, keyed by lowercase-dashed name')
+@secure()
+param apiSecrets object = {}
+
 var suffix = uniqueString(resourceGroup().id)
 
 resource acr 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
@@ -86,6 +93,9 @@ module aca 'modules/aca.bicep' = {
     backendImage: backendImage
     frontendImage: frontendImage
     internalIngress: internalIngress
+    acrName: acr.name
+    webCustomDomains: webCustomDomains
+    apiSecrets: apiSecrets
   }
 }
 
