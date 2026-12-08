@@ -1,32 +1,20 @@
 "use client";
 
-import { calculateIspuFromPm25, ispuInfo, type HazeEvent, type Location } from "@atmoguard/shared";
+import type { HazeEvent, Location } from "@atmoguard/shared";
 import Link from "next/link";
 import { ArrowLeftIcon } from "@/components/icons";
 import { CLOUD } from "@/components/MegaMendung";
 import { Skeleton, StateMessage } from "@/components/ui";
 import { useActiveLocation } from "@/lib/activeLocation";
 import { errorMessage } from "@/lib/api";
-import { formatHour, formatRelative, formatWeekday } from "@/lib/format";
+import { formatRelative } from "@/lib/format";
 import { describeReport } from "@/lib/hazeReports";
 import { useApi } from "@/lib/useApi";
-
-const HOUR = 3_600_000;
-const CONFIDENCE = {
-  low: "Belum tentu sampai, karena arah angin bisa berubah.",
-  medium: "Cukup mungkin sampai ke kotamu.",
-  high: "Kemungkinan besar sampai ke kotamu.",
-} as const;
-const DIRECTIONS = ["utara", "timur laut", "timur", "tenggara", "selatan", "barat daya", "barat", "barat laut"];
 
 /** Arah titik api dilihat dari kota, dalam radian searah jarum jam dari utara. */
 function bearing(from: Location, to: HazeEvent["hotspot"]) {
   const east = (to.lon - from.lon) * Math.cos((from.lat * Math.PI) / 180);
   return Math.atan2(east, to.lat - from.lat);
-}
-
-function directionName(angle: number) {
-  return DIRECTIONS[(Math.round(angle / (Math.PI / 4)) + 8) % 8];
 }
 
 export function HazePage() {
@@ -36,10 +24,8 @@ export function HazePage() {
   const haze = useApi("haze", location ? { query: { lat: location.lat, lon: location.lon } } : null);
 
   const failed = [haze, current, here].find((r) => r.status === "error" && !(r === here && locationId !== null));
-  // Perkiraan berlaku 24 jam. Yang baru lewat tetap tampil karena asapnya bisa masih ada.
-  const events = haze.data?.events
-    .filter((e) => Date.parse(e.etaAt) > Date.now() - 24 * HOUR)
-    .sort((a, b) => Date.parse(a.etaAt) - Date.parse(b.etaAt));
+  const events = haze.data?.events;
+  const toward = events?.some((e) => e.windToward) ?? false;
 
   return (
     <div className="mx-auto w-full max-w-2xl px-5 pb-10 pt-8 sm:px-6 lg:px-8">
@@ -64,10 +50,11 @@ export function HazePage() {
         <Skeleton className="mt-4 h-96" />
       ) : events.length === 0 ? (
         <>
-          <h1 className="mt-2 text-3xl font-bold text-balance">Belum ada asap yang menuju {location.name}</h1>
+          <h1 className="mt-2 text-3xl font-bold text-balance">
+            Tidak ada titik api dalam 300 km dari {location.name}
+          </h1>
           <p className="mt-3 text-lg">
-            Ini perkiraan untuk 24 jam ke depan dari titik api dan arah angin. Kalau kamu mencium bau asap, tetap pakai
-            masker.
+            Ini dari pantauan satelit NASA dalam 24 jam terakhir. Kalau kamu mencium bau asap, tetap pakai masker.
           </p>
           <Link href="/kota" className="mt-4 inline-flex min-h-11 items-center text-lg font-bold underline">
             Cek kota lain
@@ -76,9 +63,15 @@ export function HazePage() {
       ) : (
         <>
           <h1 className="mt-2 text-3xl font-bold text-balance">
-            {arrival(events[0]!, location.name)}
+            {toward
+              ? `Asap dari titik api bisa menuju ${location.name}`
+              : `Ada titik api di sekitar ${location.name}, tetapi angin tidak ke arah kotamu`}
           </h1>
-          <p className="mt-3 text-lg">Tutup jendela dan pakai masker kalau keluar rumah.</p>
+          <p className="mt-3 text-lg">
+            {toward
+              ? "Waktu tibanya belum bisa diperkirakan. Tutup jendela dan pakai masker kalau keluar rumah."
+              : "Arah angin bisa berubah. Cek lagi nanti, dan pakai masker kalau mencium bau asap."}
+          </p>
           <HazeMap location={location} events={events} />
           <ol className="mt-6 divide-y divide-foreground/15 border-y border-foreground/15">
             {events.map((e, i) => (
@@ -86,15 +79,12 @@ export function HazePage() {
                 <span className="text-2xl font-bold leading-tight">{i + 1}</span>
                 <div>
                   <h2 className="text-lg font-bold">
-                    {formatWeekday(e.etaAt)} pukul {formatHour(e.etaAt)} WIB
+                    Titik api {Math.round(e.distanceKm)} km di arah {e.direction}
                   </h2>
                   <p>
-                    Titik api {Math.round(e.distanceKm)} km di {directionName(bearing(location, e.hotspot))}
+                    {e.hotspotCount} titik terpantau satelit, terakhir {formatRelative(e.detectedAt)}
                   </p>
-                  <p className="text-slate">
-                    {CONFIDENCE[e.confidence]} Udara bisa menjadi{" "}
-                    {ispuInfo(calculateIspuFromPm25(e.expectedPm25)).label}.
-                  </p>
+                  <p className="text-slate">{e.summary}</p>
                 </div>
               </li>
             ))}
@@ -140,12 +130,6 @@ function CitizenReports({ location }: { location: Location }) {
       </Link>
     </section>
   );
-}
-
-function arrival(event: HazeEvent, city: string) {
-  const hours = Math.round((Date.parse(event.etaAt) - Date.now()) / HOUR);
-  if (hours < 0) return `Asap mungkin sudah tiba di ${city}`;
-  return hours === 0 ? `Asap bisa segera tiba di ${city}` : `Asap bisa tiba di ${city} ${hours} jam lagi`;
 }
 
 const CENTER = 170;

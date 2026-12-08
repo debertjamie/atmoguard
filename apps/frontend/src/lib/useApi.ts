@@ -4,6 +4,8 @@ import type { EndpointName } from "@atmoguard/shared";
 import { useCallback, useEffect, useState } from "react";
 import { api, type ApiInput, type ApiOutput } from "./api";
 
+const REFRESH_AFTER_MS = 5 * 60 * 1000;
+
 type State<T> =
   | { status: "loading"; data?: T; error?: undefined }
   | { status: "success"; data: T; error?: undefined }
@@ -33,5 +35,19 @@ export function useApi<N extends EndpointName>(name: N, input: ApiInput<N> | nul
   }, [name, key, attempt]);
 
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
+
+  // Muat ulang saat tab dibuka lagi setelah 5 menit, supaya data tidak tertinggal saat aplikasi dibiarkan terbuka.
+  useEffect(() => {
+    if (key === null) return;
+    let loadedAt = Date.now();
+    const onVisible = () => {
+      if (document.visibilityState !== "visible" || Date.now() - loadedAt < REFRESH_AFTER_MS) return;
+      loadedAt = Date.now();
+      reload();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [key, attempt, reload]);
+
   return { ...state, reload };
 }

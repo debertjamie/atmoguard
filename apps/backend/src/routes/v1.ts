@@ -64,7 +64,7 @@ import {
   listLocationsRepo,
   searchLocationsRepo,
 } from "../db/aqiRepo";
-import { isDatabaseReady } from "../config/supabase";
+import { isDatabaseReady, isSupabaseConfigured } from "../config/supabase";
 import { ensureUserByClerkId } from "../db/userRepo";
 import {
   getIngestionStatus,
@@ -87,6 +87,8 @@ import {
   validateQuery,
 } from "../middleware/validate";
 import { deleteAccount, exportAccount } from "../services/accountService";
+import { getPlan, getRecommendation, getSchoolStatus } from "../services/adviceService";
+import { getHaze } from "../services/hazeService";
 import { cache, cacheKeys } from "../services/cache";
 import { weeklyReport } from "../services/reportService";
 import {
@@ -232,7 +234,10 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       }
       const forecast = await getForecastRepo(locationId);
       if (!forecast) {
-        // Data contoh tidak di-cache, supaya prakiraan asli langsung tampil setelah ingest berikutnya.
+        if (isSupabaseConfigured()) {
+          return sendError(res, 503, "UPSTREAM_UNAVAILABLE", "Prakiraan untuk kota ini belum tersedia. Coba lagi beberapa menit lagi.");
+        }
+        // Data contoh hanya untuk pengembangan tanpa database, tidak di-cache.
         return res.json({ ...fixtures.fixtureForecast, locationId } satisfies ForecastResponse);
       }
       await cache.set(cacheKeys.aqiForecast(locationId), forecast, 3600);
@@ -250,10 +255,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       if (!location) {
         return sendError(res, 404, "NOT_FOUND", "Lokasi tidak ditemukan");
       }
-      const body: RecommendationResponse = {
-        ...fixtures.fixtureRecommendation,
-        locationId,
-      };
+      const body: RecommendationResponse = await getRecommendation(locationId);
       return res.json(body);
     },
   );
@@ -390,13 +392,9 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     "/haze",
     edgeCache(300, 600),
     validateQuery(CurrentAqiQuerySchema),
-    (_req, res) => {
+    async (_req, res) => {
       const { lat, lon } = res.locals.query as { lat: number; lon: number };
-      const body: HazeResponse = {
-        ...fixtures.fixtureHaze,
-        lat,
-        lon,
-      };
+      const body: HazeResponse = await getHaze(lat, lon);
       return res.json(body);
     },
   );
@@ -411,10 +409,7 @@ export function createV1Router(verifyToken?: TokenVerifier) {
       if (!location) {
         return sendError(res, 404, "NOT_FOUND", "Lokasi tidak ditemukan");
       }
-      const body: PlanResponse = {
-        ...fixtures.fixturePlan,
-        locationId,
-      };
+      const body: PlanResponse = await getPlan(locationId);
       return res.json(body);
     },
   );
@@ -445,12 +440,12 @@ export function createV1Router(verifyToken?: TokenVerifier) {
     "/schools/:id/status",
     edgeCache(300, 600),
     validateParams(IdParamSchema),
-    (_req, res) => {
+    async (_req, res) => {
       const { id } = res.locals.params as { id: number };
-      const body: SchoolStatusResponse = {
-        ...fixtures.fixtureSchoolStatus,
-        schoolId: id,
-      };
+      const body: SchoolStatusResponse | null = await getSchoolStatus(id);
+      if (!body) {
+        return sendError(res, 404, "NOT_FOUND", "Sekolah tidak ditemukan");
+      }
       return res.json(body);
     },
   );

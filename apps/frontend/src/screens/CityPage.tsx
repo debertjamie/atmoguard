@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ArrowLeftIcon } from "@/components/icons";
-import { AqiBadge, Button, Skeleton, StateMessage } from "@/components/ui";
+import { AqiBadge, Button, RefreshButton, Skeleton, StateMessage } from "@/components/ui";
 import { useActiveLocation } from "@/lib/activeLocation";
 import { api, errorMessage } from "@/lib/api";
 import { aqiInfo } from "@/lib/aqi";
@@ -53,7 +53,8 @@ export function CityPage({ id }: { id: number }) {
           <p className="mt-5 text-lg leading-relaxed">{aqiInfo(current.data.reading.aqi).advice}</p>
           <p className="mt-1 text-slate">
             {current.data.reading.stale && "Data lama. "}
-            Diperbarui {formatRelative(current.data.reading.observedAt)}.
+            Diperbarui {formatRelative(current.data.reading.observedAt)}.{" "}
+            <RefreshButton loading={current.status === "loading"} onClick={current.reload} />
           </p>
 
           <CityActions locationId={id} />

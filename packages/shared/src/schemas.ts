@@ -336,18 +336,24 @@ export const IdParamSchema = z.object({
 
 // --- Sprint 3: Haze ETA (FR7), Plan (FR9), Check-in & Threshold (FR8), School (FR10) ---
 
-export const HazeConfidenceSchema = z.enum(["low", "medium", "high"]);
-
+/**
+ * Satu kelompok titik api NASA FIRMS 24 jam terakhir di sekitar kota. Tanpa jam tiba: uji pada 109 kejadian nyata
+ * menunjukkan perkiraan jam tiba belum lebih akurat daripada tebakan tetap (lihat apps/ml/eval_haze_eta.py).
+ */
 export const HazeEventSchema = z.object({
   id: z.number().int().positive(),
+  /** Titik tengah kelompok titik api */
   hotspot: z.object({
     lat: z.number(),
     lon: z.number(),
   }),
+  hotspotCount: z.number().int().positive(),
+  detectedAt: IsoDateTime,
   distanceKm: z.number().nonnegative(),
-  etaAt: IsoDateTime,
-  expectedPm25: z.number().nonnegative(),
-  confidence: HazeConfidenceSchema,
+  /** Arah titik api dilihat dari kota, mis. "tenggara" */
+  direction: z.string(),
+  /** Angin saat ini bertiup dari titik api ke arah kota. `null` bila data angin gagal diambil. */
+  windToward: z.boolean().nullable(),
   summary: z.string(),
 });
 export type HazeEvent = z.infer<typeof HazeEventSchema>;
