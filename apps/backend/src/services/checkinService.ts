@@ -134,6 +134,20 @@ export async function getPersonalThreshold(clerkUserId: string): Promise<Persona
   };
 }
 
+/** Jumlah catatan gejala pengguna sejak waktu itu. */
+export async function countCheckinsSince(clerkUserId: string, sinceIso: string): Promise<number> {
+  if (!isSupabaseConfigured()) {
+    return memory.filter((c) => c.clerkUserId === clerkUserId && Date.parse(c.checkedAt) >= Date.parse(sinceIso)).length;
+  }
+  const { count, error } = await getSupabaseClient()
+    .from("symptom_checkins")
+    .select("checkin_id", { count: "exact", head: true })
+    .eq("user_id", await userId(clerkUserId))
+    .gte("checked_at", sinceIso);
+  if (error) throw new Error(`Gagal menghitung catatan gejala: ${error.message}`);
+  return count ?? 0;
+}
+
 /** Semua catatan gejala pengguna, terbaru dulu (untuk ekspor data). */
 export async function listCheckins(clerkUserId: string): Promise<CheckinRecord[]> {
   if (!isSupabaseConfigured()) {

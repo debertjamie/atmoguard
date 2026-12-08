@@ -2,6 +2,8 @@
 
 import type { CleanAirPlace } from "@atmoguard/shared";
 import Link from "next/link";
+import { useMemo } from "react";
+import { CleanAirMap } from "@/components/CleanAirMap";
 import { ArrowLeftIcon, MapPinIcon } from "@/components/icons";
 import { Skeleton, StateMessage } from "@/components/ui";
 import { useActiveLocation } from "@/lib/activeLocation";
@@ -31,7 +33,8 @@ export function CleanAirPage() {
   const places = useApi("listShelters", point ? { query: { lat: point.lat, lon: point.lon } } : null);
 
   const failed = [places, ...(chosenId ? [city] : [])].find((r) => r.status === "error");
-  const list = places.data?.shelters.slice(0, SHOWN);
+  // Dibuat ulang hanya saat data berubah, supaya peta tidak digambar ulang setiap render.
+  const list = useMemo(() => places.data?.shelters.slice(0, SHOWN), [places.data]);
 
   return (
     <div className="mx-auto w-full max-w-2xl px-5 pb-10 pt-8 sm:px-6 lg:px-8">
@@ -66,11 +69,21 @@ export function CleanAirPage() {
           />
         </div>
       ) : (
-        <ul className="mt-6 divide-y divide-foreground/15 border-y border-foreground/15">
-          {list.map((place) => (
+        <>
+        <div className="mt-6">{point && <CleanAirMap origin={point} places={list} />}</div>
+        <ol className="mt-6 divide-y divide-foreground/15 border-y border-foreground/15">
+          {list.map((place, i) => (
             <li key={place.id} className="py-5">
               <div className="flex items-start justify-between gap-4">
-                <h2 className="text-lg font-bold leading-snug">{place.name}</h2>
+                <h2 className="flex items-start gap-3 text-lg font-bold leading-snug">
+                  <span
+                    aria-hidden="true"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-sm text-white"
+                  >
+                    {i + 1}
+                  </span>
+                  {place.name}
+                </h2>
                 <span className="shrink-0 text-lg font-bold">{formatDistance(place.distanceKm)}</span>
               </div>
               <p className="mt-1 text-slate">
@@ -89,7 +102,8 @@ export function CleanAirPage() {
               </a>
             </li>
           ))}
-        </ul>
+        </ol>
+        </>
       )}
     </div>
   );
