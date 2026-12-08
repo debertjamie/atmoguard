@@ -110,14 +110,18 @@ async function findOrCreateUser(clerkUserId: string, email?: string): Promise<Us
 }
 
 /** Baris users ke Profile. Nilai teksnya dijaga validasi kontrak saat disimpan lewat PATCH /me/profile. */
+function prefsFromJson(value: Json): NotificationPrefs {
+  const prefs = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  return { ...DEFAULT_PREFS, ...(prefs as Partial<NotificationPrefs>) };
+}
+
 export function profileFromRow(row: UserRow, email?: string): Profile {
-  const prefs = row.prefs && typeof row.prefs === "object" && !Array.isArray(row.prefs) ? row.prefs : {};
   return {
     displayName: row.nama || "AtmoGuard User",
     email: email ?? (row.email || "pengguna@atmoguard.local"),
     conditions: (row.conditions.length > 0 ? row.conditions : ["none"]) as HealthCondition[],
     threshold: row.alert_threshold as Profile["threshold"],
-    prefs: { ...DEFAULT_PREFS, ...(prefs as Partial<NotificationPrefs>) },
+    prefs: prefsFromJson(row.prefs),
     onboarded: row.onboarded,
     createdAt: new Date(row.created_at).toISOString(),
   };
@@ -131,6 +135,20 @@ function applyPatch(current: Profile, patch: UpdateProfileBody): Profile {
     ...(patch.onboarded !== undefined ? { onboarded: patch.onboarded } : {}),
     prefs: { ...current.prefs, ...(patch.prefs ?? {}) },
   };
+}
+
+/** Pilihan notifikasi tiap akun, untuk Web Push. Akun yang belum punya profil memakai nilai bawaan. */
+export async function notificationPrefsByUser(clerkUserIds: string[]): Promise<Map<string, NotificationPrefs>> {
+  const prefs = new Map(clerkUserIds.map((id) => [id, profilesByUser.get(id)?.prefs ?? { ...DEFAULT_PREFS }]));
+  if (!isSupabaseConfigured() || clerkUserIds.length === 0) return prefs;
+  const { data, error } = await getSupabaseClient()
+    .from("users")
+    .select("clerk_user_id, prefs")
+    .in("clerk_user_id", clerkUserIds);
+  // Lebih baik tidak mengirim sama sekali daripada mengabaikan notifikasi yang dimatikan pengguna.
+  if (error || !data) throw new Error(`Gagal membaca pilihan notifikasi: ${error?.message}`);
+  for (const row of data) if (row.clerk_user_id) prefs.set(row.clerk_user_id, prefsFromJson(row.prefs));
+  return prefs;
 }
 
 // --- Profil ---
@@ -185,13 +203,14 @@ async function favoriteIds(clerkUserId: string): Promise<{ userId: number | null
 async function toFavorite(locationId: number, position: number): Promise<Favorite | null> {
   const [location, reading] = await Promise.all([
     findLocationByIdRepo(locationId),
-    getLatestReadingRepo(locationId),
+    // Kota yang belum punya data tetap tampil tanpa angka, daftar lainnya tidak ikut gagal.
+    getLatestReadingRepo(locationId).catch(() => null),
   ]);
   if (!location) return null;
   return {
     id: position + 1,
     location,
-    current: { aqi: reading.aqi, category: reading.category, observedAt: reading.observedAt, stale: reading.stale },
+    current: reading && { aqi: reading.aqi, category: reading.category, observedAt: reading.observedAt, stale: reading.stale },
   };
 }
 

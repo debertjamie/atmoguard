@@ -4,13 +4,17 @@ import {
   type AqiReading,
   categoryForAqi,
   type Location,
+  type NotificationPrefs,
   type PushSubscriptionBody,
+  type WeeklyReportResponse,
 } from "@atmoguard/shared";
 import webpush from "web-push";
 import { getSupabaseClient, isSupabaseConfigured } from "../config/supabase";
 import { findLocationByIdRepo, getLatestReadingRepo } from "../db/aqiRepo";
 import { type FamilyAlertTarget, listFamilyAlertTargets, setFamilyAlertKey } from "./familyService";
+import { notificationPrefsByUser } from "./meService";
 import { projectAqi } from "./mlClient";
+import { weeklyReport } from "./reportService";
 
 export interface StoredSubscription {
   endpoint: string;
@@ -242,7 +246,9 @@ function reaches(category: AqiCategory, threshold: StoredSubscription["threshold
 }
 
 /**
- * Mengirim peringatan ke setiap browser yang kotanya melewati batas.
+ * Mengirim peringatan ke setiap browser yang kotanya melewati batas, bila "Peringatan Udara" menyala.
+ * Bila belum melewati batas, proyeksi 3 jam dipakai untuk "Peringatan Prakiraan".
+ * Pukul 07.00 WIB dikirim "Ringkasan Pagi", dan setiap Senin "Laporan Mingguan", bagi yang menyalakannya.
  * Satu peringatan per kota dan kategori setiap hari, dengan `tag` yang sama dengan peringatan di aplikasi
  * (apps/frontend/src/lib/alerts.ts) supaya notifikasinya tidak dobel.
  * Setelah itu, peringatan mode keluarga dikirim ke semua browser milik pengasuhnya.
@@ -253,9 +259,13 @@ export async function runAirAlerts(
   now = Date.now(),
   family: () => Promise<FamilyAlertTarget[]> = listFamilyAlertTargets,
   project: AqiProjector = projectAqi,
+  prefsOf: (clerkUserIds: string[]) => Promise<Map<string, NotificationPrefs>> = notificationPrefsByUser,
+  report: (clerkUserId: string, locationId: number, now: number) => Promise<WeeklyReportResponse> = weeklyReport,
 ): Promise<AirAlertResult> {
   const subs = await listSubscriptions();
   const result: AirAlertResult = { subscriptions: subs.length, sent: 0, familySent: 0, removed: 0, failed: 0 };
+  if (subs.length === 0) return result;
+  const prefs = await prefsOf([...new Set(subs.map((s) => s.clerkUserId))]);
 
   // Kota yang sama cukup dibaca sekali untuk pengguna dan anggota keluarga.
   const airByLocation = new Map<number, Awaited<ReturnType<AirReader>>>();
@@ -287,9 +297,13 @@ export async function runAirAlerts(
     let projected: number | null | undefined;
 
     for (const sub of group) {
+      const wants = prefs.get(sub.clerkUserId);
       let alertKey = key;
       let alertPayload = payload;
-      if (!reaches(category, sub.threshold)) {
+      if (reaches(category, sub.threshold)) {
+        if (!wants?.realtime) continue;
+      } else {
+        if (!wants?.forecast) continue;
         if (projected === undefined) projected = await project(location);
         if (projected === null) continue;
         const coming = categoryForAqi(projected);
@@ -307,6 +321,42 @@ export async function runAirAlerts(
       result[outcome]++;
       if (outcome === "sent") await setLastAlertKey(sub.endpoint, alertKey);
       if (outcome === "removed") gone.add(sub.endpoint);
+    }
+  }
+
+  // Ringkasan Pagi dan Laporan Mingguan. Cron berjalan setiap jam, jadi cukup di jam 07 WIB.
+  // shortcut: tanpa kunci di database, cron yang jalan dua kali di jam itu mengirim ulang (tag yang sama membuat
+  // browser menimpanya), tambahkan kolom kunci bila itu mengganggu.
+  const wib = new Date(now + 7 * 3_600_000);
+  if (wib.getUTCHours() === 7) {
+    const summary = async (sub: StoredSubscription, payload: object) => {
+      const outcome = await deliver(send, sub, JSON.stringify(payload));
+      result[outcome]++;
+      if (outcome === "removed") gone.add(sub.endpoint);
+    };
+    for (const sub of subs) {
+      const wants = prefs.get(sub.clerkUserId);
+      const { location, reading } = await readOnce(sub.locationId);
+      if (!location) continue;
+      if (wants?.daily && reading && isFresh(reading, now) && !gone.has(sub.endpoint)) {
+        const category = categoryForAqi(reading.aqi);
+        await summary(sub, {
+          title: `Ringkasan pagi di ${location.name}: ${TEXT[category].label}`,
+          body: `AQI ${reading.aqi}. ${TEXT[category].advice}`,
+          tag: `${wibDate(now)}-pagi-${sub.locationId}`,
+          url: "/beranda",
+        });
+      }
+      if (wib.getUTCDay() === 1 && wants?.weekly && !gone.has(sub.endpoint)) {
+        const { averageAqi } = await report(sub.clerkUserId, sub.locationId, now);
+        if (averageAqi === null) continue;
+        await summary(sub, {
+          title: "Laporan mingguanmu sudah siap",
+          body: `Rata-rata AQI 7 hari terakhir di ${location.name}: ${averageAqi} (${TEXT[categoryForAqi(averageAqi)].label}).`,
+          tag: `${wibDate(now)}-mingguan-${sub.locationId}`,
+          url: "/laporan",
+        });
+      }
     }
   }
 

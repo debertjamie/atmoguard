@@ -28,7 +28,8 @@ type AnyInput = {
 const BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
 
 /** Tanpa `NEXT_PUBLIC_API_URL`, semua panggilan dilayani data tiruan di browser. */
-export const isMockApi = BASE_URL === "";
+// Data contoh hanya untuk pengembangan. Build production tanpa alamat API gagal memuat, bukan menampilkan data palsu.
+export const isMockApi = BASE_URL === "" && process.env.NODE_ENV !== "production";
 
 type TokenGetter = () => Promise<string | null>;
 let getToken: TokenGetter = async () => null;

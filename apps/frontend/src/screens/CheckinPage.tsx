@@ -65,8 +65,8 @@ function Consent({ onAgree }: { onAgree: () => void }) {
     <>
       <h1 className="mt-2 text-3xl font-bold">Boleh kami simpan catatan gejalamu?</h1>
       <p className="mt-4 text-lg">
-        Gejala termasuk data kesehatan. AtmoGuard menyimpannya di akunmu untuk mempelajari kapan udara mulai
-        mengganggumu.
+        Gejala termasuk data kesehatan. AtmoGuard menyimpannya di akunmu bersama rata-rata PM2.5 24 jam di kotamu,
+        lalu menghitungnya di laporan mingguanmu.
       </p>
       <p className="mt-3 text-lg">Kalau tidak setuju, fitur lain tetap bisa kamu pakai.</p>
       <Button fullWidth className="mt-8" onClick={onAgree}>
@@ -175,8 +175,11 @@ function Saved({ symptoms, count }: { symptoms: Symptom[]; count: number }) {
         {symptoms.includes("tidak_ada") ? "Syukurlah, tetap jaga napasmu." : "Sudah dicatat. Semoga cepat membaik."}
       </h1>
       <p className="mt-4 text-lg">
-        {count === 1 ? "Ini catatan pertamamu." : `Kamu sudah mencatat ${count} kali.`} Makin sering mencatat, makin
-        mudah mengenali udara yang mengganggumu.
+        {count === 1 ? "Ini catatan pertamamu." : `Kamu sudah mencatat ${count} kali.`} Jumlahnya tampil di{" "}
+        <Link href="/laporan" className="font-semibold text-primary underline">
+          laporan mingguanmu
+        </Link>
+        .
       </p>
       {symptoms.includes("sesak") && (
         <p className="mt-4 text-lg font-bold">Kalau sesaknya berat atau tidak membaik, segera cari bantuan medis.</p>

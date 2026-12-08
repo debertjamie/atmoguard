@@ -453,47 +453,12 @@ export function createV1Router(verifyToken?: TokenVerifier) {
   // --- Real-time (FR11) & Notifications (FR5, FR10) ---
 
   router.get("/realtime/negotiate", (_req, res) => {
-    const configured = Boolean(process.env.WEBPUBSUB_CONNECTION_STRING);
+    // Belum ada Web PubSub: aplikasi mengecek ulang secara berkala, saat tertutup peringatan lewat Web Push.
     const body: RealtimeNegotiateResponse = {
-      mode: configured ? "webpubsub" : "polling-fallback",
+      mode: "polling-fallback",
       pollIntervalSeconds: 300,
     };
     return res.json(body);
-  });
-
-  router.post(
-    "/schools/:id/broadcast",
-    authRateLimiter,
-    requireAuth,
-    requireRole("school_admin", "admin"),
-    validateParams(IdParamSchema),
-    (_req, res) => {
-      const { id } = res.locals.params as { id: number };
-      const acsConfigured = Boolean(process.env.ACS_CONNECTION_STRING);
-      return res.status(202).json({
-        schoolId: id,
-        queued: true,
-        provider: acsConfigured ? "azure-communication-services" : "dry-run",
-      });
-    },
-  );
-
-  router.post("/webhooks/whatsapp", authRateLimiter, (req, res) => {
-    const expectedSecret = process.env.ACS_WEBHOOK_SECRET;
-    const providedSecret = req.headers["x-acs-webhook-secret"];
-    if (!expectedSecret || providedSecret !== expectedSecret) {
-      return sendError(
-        res,
-        401,
-        "UNAUTHORIZED",
-        "Invalid or missing ACS webhook signature",
-      );
-    }
-
-    return res.status(200).json({
-      received: true,
-      eventCount: Array.isArray(req.body) ? req.body.length : 1,
-    });
   });
 
   // --- Push Subscriptions (FR5), Weekly Report (FR12), & Clerk Webhook ---

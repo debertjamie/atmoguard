@@ -211,8 +211,10 @@ def predict_and_trigger(
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    lat_val, lon_val = get_user_location()
-    result = predict_and_trigger(lat_val, lon_val, forecast_hours=3, threshold_aqi=100)
+    coords = get_user_location()
+    if coords is None:
+        raise SystemExit("Lokasi tidak terdeteksi.")
+    result = predict_and_trigger(*coords, forecast_hours=3, threshold_aqi=100)
     if result:
         print("\n=== HASIL PREDIKSI REAL-TIME ===")
         print(f"Sumber Proyeksi               : {result['source']}")

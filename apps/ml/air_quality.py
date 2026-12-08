@@ -89,7 +89,8 @@ def calculate_ispu(pm2_5: float = 0.0, pm10: float = 0.0, o3: float = 0.0) -> di
     }
 
 
-def get_coordinates_by_city(city_name: str) -> tuple[float, float]:
+def get_coordinates_by_city(city_name: str) -> tuple[float, float] | None:
+    """Koordinat kota dari geocoding Open-Meteo, `None` bila tidak ditemukan atau gagal."""
     url = "https://geocoding-api.open-meteo.com/v1/search"
     params = {"name": city_name, "count": 1, "language": "id", "format": "json"}
     try:
@@ -103,21 +104,14 @@ def get_coordinates_by_city(city_name: str) -> tuple[float, float]:
             )
             return lat, lon
 
-        logger.warning(
-            "Tidak dapat menemukan lokasi untuk '%s'. Menggunakan default Jakarta.",
-            city_name,
-        )
-        return -6.2088, 106.8456
+        logger.warning("Tidak dapat menemukan lokasi untuk '%s'.", city_name)
+        return None
     except (requests.RequestException, ValueError, KeyError) as e:
-        logger.warning(
-            "Gagal mendapatkan koordinat untuk '%s': %s. Default ke Jakarta.",
-            city_name,
-            e,
-        )
-        return -6.2088, 106.8456
+        logger.warning("Gagal mendapatkan koordinat untuk '%s': %s", city_name, e)
+        return None
 
 
-def get_user_location() -> tuple[float, float]:
+def get_user_location() -> tuple[float, float] | None:
     """Fungsi deteksi lokasi berdasarkan IP pengguna (untuk CLI/eksperimen lokal)."""
     providers = [
         (
@@ -152,8 +146,8 @@ def get_user_location() -> tuple[float, float]:
         except (requests.RequestException, ValueError) as e:
             logger.debug("Provider %s gagal: %s", url, e)
 
-    logger.warning("Gagal mendeteksi lokasi IP. Menggunakan default Jakarta.")
-    return -6.2088, 106.8456
+    logger.warning("Gagal mendeteksi lokasi IP.")
+    return None
 
 
 def fetch_and_clean_air_quality(
@@ -229,6 +223,8 @@ def fetch_and_clean_air_quality(
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    lat_val, lon_val = get_user_location()
-    latest = fetch_and_clean_air_quality(lat_val, lon_val)
+    coords = get_user_location()
+    if coords is None:
+        raise SystemExit("Lokasi tidak terdeteksi.")
+    latest = fetch_and_clean_air_quality(*coords)
     print(latest)

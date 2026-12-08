@@ -59,7 +59,8 @@ async function userId(clerkUserId: string): Promise<number> {
 async function toMember(m: StoredMember): Promise<FamilyMember | null> {
   const [location, reading] = await Promise.all([
     findLocationByIdRepo(m.locationId),
-    getLatestReadingRepo(m.locationId),
+    // Kota yang belum punya data tetap tampil tanpa angka, daftar lainnya tidak ikut gagal.
+    getLatestReadingRepo(m.locationId).catch(() => null),
   ]);
   if (!location) return null;
   return {
@@ -68,7 +69,7 @@ async function toMember(m: StoredMember): Promise<FamilyMember | null> {
     conditions: m.conditions,
     threshold: m.threshold,
     location,
-    current: { aqi: reading.aqi, category: reading.category, observedAt: reading.observedAt, stale: reading.stale },
+    current: reading && { aqi: reading.aqi, category: reading.category, observedAt: reading.observedAt, stale: reading.stale },
   };
 }
 

@@ -504,7 +504,7 @@ export const WeeklyReportResponseSchema = z.object({
 export type WeeklyReportResponse = z.infer<typeof WeeklyReportResponseSchema>;
 
 export const RealtimeNegotiateResponseSchema = z.object({
-  mode: z.enum(["webpubsub", "polling-fallback"]),
+  mode: z.literal("polling-fallback"), // Web PubSub belum dipakai
   pollIntervalSeconds: z.number().int().positive(),
 });
 export type RealtimeNegotiateResponse = z.infer<
