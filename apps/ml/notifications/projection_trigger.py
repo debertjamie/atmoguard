@@ -13,16 +13,68 @@ if ML_DIR not in sys.path:
     sys.path.insert(0, ML_DIR)
 
 from air_quality import calculate_ispu, fetch_and_clean_air_quality, get_user_location
+from notifications.features import FEATURE_COLUMNS, build_features
 
 logger = logging.getLogger(__name__)
 
-MODEL_PATH = os.path.join(CURRENT_DIR, "mlr_aqi_model.pkl")
+# Dibuat oleh notifications/train_model.py: {"model", "features", "horizon_hours", "trained_until", "metrics"}.
+MODEL_PATH = os.path.join(CURRENT_DIR, "aqi_model.pkl")
 _LOADED_MODEL = joblib.load(MODEL_PATH) if os.path.exists(MODEL_PATH) else None
 
 
 def is_model_loaded() -> bool:
-    """Mengecek apakah model MLR sudah dimuat di memori."""
+    """Mengecek apakah model prakiraan AQI sudah dimuat di memori."""
     return _LOADED_MODEL is not None
+
+
+def _fetch_recent_hours(lat: float, lon: float) -> pd.DataFrame | None:
+    """Data per jam sejak kemarin: kualitas udara dan cuaca, untuk fitur riwayat 6 jam."""
+    common = {
+        "latitude": lat,
+        "longitude": lon,
+        "timezone": "GMT",
+        "past_days": 1,
+        "forecast_days": 1,
+    }
+    try:
+        aq = requests.get(
+            "https://air-quality-api.open-meteo.com/v1/air-quality",
+            params={**common, "hourly": "pm2_5,pm10,ozone,us_aqi"},
+            timeout=10,
+        )
+        aq.raise_for_status()
+        wx = requests.get(
+            "https://api.open-meteo.com/v1/forecast",
+            params={
+                **common,
+                "hourly": "wind_speed_10m,wind_direction_10m,relative_humidity_2m",
+            },
+            timeout=10,
+        )
+        wx.raise_for_status()
+        return pd.DataFrame(aq.json()["hourly"]).merge(
+            pd.DataFrame(wx.json()["hourly"]), on="time"
+        )
+    except (requests.RequestException, ValueError, KeyError) as e:
+        logger.warning("Gagal mengambil data per jam untuk model: %s", e)
+        return None
+
+
+def _project_with_model(lat: float, lon: float, forecast_hours: int) -> int | None:
+    """AQI sekarang + perubahan yang ditebak model. `None` bila model tidak bisa dipakai."""
+    if _LOADED_MODEL is None or _LOADED_MODEL["horizon_hours"] != forecast_hours:
+        return None
+    raw = _fetch_recent_hours(lat, lon)
+    if raw is None:
+        return None
+    features = build_features(raw)
+    now_utc = pd.Timestamp.now(tz="UTC").floor("h")
+    latest = features[features["time"] <= now_utc].tail(1)
+    if latest.empty or latest[FEATURE_COLUMNS].isna().any(axis=None):
+        logger.warning("Riwayat 6 jam tidak lengkap, model tidak dipakai.")
+        return None
+    delta = float(_LOADED_MODEL["model"].predict(latest[FEATURE_COLUMNS])[0])
+    return max(0, round(float(latest["us_aqi"].iloc[0]) + delta))
 
 
 def _fetch_open_meteo_aqi_forecast(
@@ -86,22 +138,10 @@ def predict_and_trigger(
     pm2_5_val = float(current_data["PM2.5 (µg/m³)"])
     pm10_val = float(current_data["PM10 (µg/m³)"])
     o3_val = float(current_data["O3 (µg/m³)"])
-    co2_val = float(current_data["CO2 (ppm)"])
 
-    if _LOADED_MODEL is not None:
-        input_data = pd.DataFrame(
-            [
-                {
-                    "pm2_5": pm2_5_val,
-                    "pm10": pm10_val,
-                    "carbon_dioxide": co2_val,
-                    "ozone": o3_val,
-                    "us_aqi": current_aqi,
-                }
-            ]
-        )
-        projected_aqi = max(0, round(float(_LOADED_MODEL.predict(input_data)[0])))
-        projection_source = "mlr_model"
+    projected_aqi = _project_with_model(lat, lon, forecast_hours)
+    if projected_aqi is not None:
+        projection_source = "gbm_model"
     else:
         raw_time = current_data.get("Waktu")
         if raw_time is None or pd.isna(raw_time):
@@ -114,7 +154,7 @@ def predict_and_trigger(
         )
         if projected_aqi is None:
             logger.warning(
-                "Model MLR belum tersedia dan forecast +%sh Open-Meteo tidak ditemukan.",
+                "Model tidak bisa dipakai dan forecast +%sh Open-Meteo tidak ditemukan.",
                 forecast_hours,
             )
             return None
