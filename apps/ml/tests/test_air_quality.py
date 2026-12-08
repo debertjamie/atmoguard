@@ -246,6 +246,7 @@ def test_haze_eta_close_hotspot():
     )
 
 
+@patch("notifications.projection_trigger._LOADED_MODEL", None)
 @patch(
     "notifications.projection_trigger._fetch_open_meteo_aqi_forecast", return_value=120
 )
@@ -272,6 +273,7 @@ def test_predict_and_trigger_warning_threshold(mock_forecast):
     assert mock_forecast.call_count == 1
 
 
+@patch("notifications.projection_trigger._LOADED_MODEL", None)
 @patch(
     "notifications.projection_trigger._fetch_open_meteo_aqi_forecast", return_value=218
 )
@@ -298,6 +300,7 @@ def test_predict_and_trigger_warning_worsening(mock_forecast):
     assert mock_forecast.call_count == 1
 
 
+@patch("notifications.projection_trigger._LOADED_MODEL", None)
 @patch(
     "notifications.projection_trigger._fetch_open_meteo_aqi_forecast", return_value=100
 )

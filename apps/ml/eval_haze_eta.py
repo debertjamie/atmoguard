@@ -3,6 +3,7 @@ import math
 import statistics
 
 import requests
+
 from haze_eta import backtest_haze_eta, estimate_haze_eta
 
 

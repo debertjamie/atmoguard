@@ -103,13 +103,9 @@ def predict_and_trigger(
         projected_aqi = max(0, round(float(_LOADED_MODEL.predict(input_data)[0])))
         projection_source = "mlr_model"
     else:
-        raw_time = (
-            current_data.get("Waktu") or pd.Timestamp.now(tz="UTC").floor("h")
-            if isinstance(current_data, dict)
-            else current_data["Waktu"]
-            if "Waktu" in current_data
-            else pd.Timestamp.now(tz="UTC").floor("h")
-        )
+        raw_time = current_data.get("Waktu") or pd.Timestamp.now(tz="UTC").floor("h")
+        if raw_time is None or pd.isna(raw_time):
+            raw_time = pd.Timestamp.now(tz="UTC").floor("h")
         projected_aqi = _fetch_open_meteo_aqi_forecast(
             lat=lat,
             lon=lon,
@@ -130,7 +126,11 @@ def predict_and_trigger(
 
     triggered = False
     alert_type = "NONE"
-    message = "Tidak ada perubahan yang perlu diperingatkan."
+    message = (
+        "Udara masih tidak sehat, tetapi tidak diperkirakan memburuk."
+        if current_aqi >= threshold_aqi
+        else "Kondisi udara stabil. Tidak ada notifikasi yang dipicu."
+    )
 
     if projected_aqi >= threshold_aqi and current_aqi < threshold_aqi:
         triggered = True
