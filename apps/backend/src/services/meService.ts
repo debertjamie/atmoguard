@@ -1,3 +1,4 @@
+import { createClerkClient } from "@clerk/backend";
 import type {
   Favorite,
   HealthCondition,
@@ -46,7 +47,45 @@ interface UserRow {
   created_at: string;
 }
 
-/** Baris users milik akun Clerk ini, dibuat bila belum ada. */
+const PLACEHOLDER_NAME = "AtmoGuard User";
+const PLACEHOLDER_EMAIL_DOMAIN = "@users.atmoguard.local";
+
+/**
+ * Nama dan email asli dari Clerk, karena token sesi Clerk tidak membawa keduanya.
+ * Nama mengikuti aturan yang sama dengan frontend (lib/session.tsx): nama lengkap, lalu bagian depan email.
+ * Kosong bila CLERK_SECRET_KEY belum diisi atau Clerk gagal dihubungi, supaya profil tetap bisa dibuka.
+ */
+async function clerkIdentity(clerkUserId: string): Promise<{ nama?: string; email?: string }> {
+  const secretKey = process.env.CLERK_SECRET_KEY;
+  if (!secretKey) return {};
+  try {
+    const user = await createClerkClient({ secretKey }).users.getUser(clerkUserId);
+    const email = user.primaryEmailAddress?.emailAddress;
+    const nama = user.fullName || user.username || email?.split("@")[0];
+    return { ...(nama ? { nama } : {}), ...(email ? { email } : {}) };
+  } catch (err) {
+    console.warn("[me] gagal mengambil identitas dari Clerk:", (err as Error).message);
+    return {};
+  }
+}
+
+function hasPlaceholderIdentity(row: Pick<UserRow, "nama" | "email">): boolean {
+  return row.nama === PLACEHOLDER_NAME || row.email === "" || row.email.endsWith(PLACEHOLDER_EMAIL_DOMAIN);
+}
+
+/** Isi nama dan email placeholder dari Clerk. Gagal menyimpan tidak menghentikan profil. */
+async function fillIdentity(clerkUserId: string, row: UserRow): Promise<UserRow> {
+  const identity = await clerkIdentity(clerkUserId);
+  if (!identity.nama && !identity.email) return row;
+  const { error } = await getSupabaseClient().from("users").update(identity).eq("clerk_user_id", clerkUserId);
+  if (error) {
+    console.warn("[me] gagal menyimpan identitas dari Clerk:", error.message);
+    return row;
+  }
+  return { ...row, ...identity };
+}
+
+/** Baris users milik akun Clerk ini, dibuat bila belum ada. Nama dan email placeholder diisi dari Clerk. */
 async function findOrCreateUser(clerkUserId: string, email?: string): Promise<UserRow> {
   const supabase = getSupabaseClient();
   const find = () =>
@@ -54,20 +93,20 @@ async function findOrCreateUser(clerkUserId: string, email?: string): Promise<Us
 
   const { data: existing, error } = await find();
   if (error) throw new Error(`Gagal membaca pengguna: ${error.message}`);
-  if (existing) return existing;
+  if (existing) return hasPlaceholderIdentity(existing) ? fillIdentity(clerkUserId, existing) : existing;
 
   // Beranda memanggil profil dan favorit bersamaan, jadi dua permintaan bisa membuat baris yang sama.
   const { error: insertError } = await supabase
     .from("users")
     .upsert(
-      { clerk_user_id: clerkUserId, nama: "AtmoGuard User", email: email ?? `${clerkUserId}@users.atmoguard.local` },
+      { clerk_user_id: clerkUserId, nama: PLACEHOLDER_NAME, email: email ?? `${clerkUserId}${PLACEHOLDER_EMAIL_DOMAIN}` },
       { onConflict: "clerk_user_id", ignoreDuplicates: true },
     );
   if (insertError) throw new Error(`Gagal membuat pengguna: ${insertError.message}`);
 
   const { data: created, error: readError } = await find();
   if (readError || !created) throw new Error(`Gagal membaca pengguna baru: ${readError?.message}`);
-  return created;
+  return hasPlaceholderIdentity(created) ? fillIdentity(clerkUserId, created) : created;
 }
 
 /** Baris users ke Profile. Nilai teksnya dijaga validasi kontrak saat disimpan lewat PATCH /me/profile. */

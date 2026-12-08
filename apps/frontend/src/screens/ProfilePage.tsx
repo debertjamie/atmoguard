@@ -24,6 +24,9 @@ export function ProfilePage() {
   const router = useRouter();
   const { signOut, user } = useSession();
   const signOutDialog = useRef<HTMLDialogElement>(null);
+  const deleteDialog = useRef<HTMLDialogElement>(null);
+  const [dataBusy, setDataBusy] = useState<"export" | "delete" | null>(null);
+  const [dataError, setDataError] = useState<string | null>(null);
   const { locationId } = useActiveLocation();
   const profileReq = useApi("getProfile", {});
   const favorites = useApi("listFavorites", {});
@@ -51,6 +54,40 @@ export function ProfilePage() {
 
   async function handleSignOut() {
     await signOut();
+    router.replace("/masuk");
+  }
+
+  async function handleExport() {
+    setDataError(null);
+    setDataBusy("export");
+    try {
+      const data = await api("exportMe");
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `atmoguard-data-saya-${data.exportedAt.slice(0, 10)}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setDataError(`Gagal mengunduh data: ${errorMessage(e)}`);
+    } finally {
+      setDataBusy(null);
+    }
+  }
+
+  async function handleDelete() {
+    setDataError(null);
+    setDataBusy("delete");
+    try {
+      await api("deleteMe");
+    } catch (e) {
+      deleteDialog.current?.close();
+      setDataError(`Gagal menghapus akun: ${errorMessage(e)}`);
+      setDataBusy(null);
+      return;
+    }
+    // Akunnya sudah terhapus, jadi keluar dari sesi tidak boleh menahan pengguna di halaman ini.
+    await signOut().catch(() => {});
     router.replace("/masuk");
   }
 
@@ -145,6 +182,38 @@ export function ProfilePage() {
         </p>
       )}
 
+      <Section title="Data Pribadi">
+        <button
+          type="button"
+          onClick={handleExport}
+          disabled={dataBusy !== null}
+          className="flex w-full items-center gap-3 py-3.5 text-left hover:bg-foreground/5 active:bg-foreground/10 disabled:opacity-50"
+        >
+          <span className="flex-1">
+            <span className="block font-bold">{dataBusy === "export" ? "Menyiapkan data..." : "Unduh data saya"}</span>
+            <span className="block text-slate">Profil, kota favorit, keluarga, catatan gejala, dan laporan asap dalam satu file</span>
+          </span>
+          <ChevronRightIcon className="h-5 w-5 shrink-0 text-slate" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={() => deleteDialog.current?.showModal()}
+          disabled={dataBusy !== null}
+          className="flex w-full items-center gap-3 py-3.5 text-left hover:bg-red-500/10 active:bg-red-500/20 disabled:opacity-50"
+        >
+          <span className="flex-1">
+            <span className="block font-bold text-red-700">Hapus akun</span>
+            <span className="block text-slate">Hapus akun dan semua datamu dari AtmoGuard</span>
+          </span>
+          <ChevronRightIcon className="h-5 w-5 shrink-0 text-slate" aria-hidden="true" />
+        </button>
+      </Section>
+      {dataError && (
+        <p role="alert" className="mt-2 px-1 text-sm text-red-700">
+          {dataError}
+        </p>
+      )}
+
       <button
         type="button"
         onClick={() => signOutDialog.current?.showModal()}
@@ -169,6 +238,34 @@ export function ProfilePage() {
           </Button>
           <Button type="button" className="flex-1" onClick={handleSignOut}>
             Keluar
+          </Button>
+        </form>
+      </dialog>
+
+      <dialog
+        ref={deleteDialog}
+        aria-labelledby="hapus-judul"
+        className="m-auto w-[calc(100%-2.5rem)] max-w-sm rounded-2xl bg-white p-6 text-foreground backdrop:bg-foreground/50"
+      >
+        <h2 id="hapus-judul" className="text-xl font-bold">
+          Hapus akun?
+        </h2>
+        <p className="mt-2 text-slate">
+          Profil, kota favorit, keluarga, catatan gejala, dan laporan asapmu akan dihapus. Akun yang sudah dihapus tidak
+          bisa dikembalikan. Unduh datamu dulu kalau masih ingin menyimpannya.
+        </p>
+        <form method="dialog" className="mt-6 flex gap-3">
+          <Button variant="secondary" className="flex-1" disabled={dataBusy === "delete"}>
+            Batal
+          </Button>
+          <Button
+            type="button"
+            variant="danger"
+            className="flex-1"
+            onClick={handleDelete}
+            disabled={dataBusy === "delete"}
+          >
+            {dataBusy === "delete" ? "Menghapus..." : "Hapus akun"}
           </Button>
         </form>
       </dialog>

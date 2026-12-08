@@ -4,7 +4,7 @@ import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttribute
 import { aqiInfo } from "@/lib/aqi";
 import { CheckIcon } from "./icons";
 
-type ButtonVariant = "primary" | "secondary" | "ghost";
+type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
@@ -17,6 +17,7 @@ const variants: Record<ButtonVariant, string> = {
   secondary:
     "bg-white text-foreground hover:bg-foreground/5 active:bg-foreground/10 border border-foreground/20",
   ghost: "bg-transparent text-slate hover:bg-foreground/[0.08]",
+  danger: "bg-red-700 text-white shadow-sm hover:bg-red-800 active:bg-red-900",
 };
 
 export function Button({
