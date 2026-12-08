@@ -16,7 +16,8 @@ from air_quality import (
     fetch_and_clean_air_quality,
     get_aqi_category,
 )
-from haze_eta import backtest_haze_eta, estimate_haze_eta
+from eval_haze_eta import evaluate
+from haze_eta import backtest_haze_eta, compass_direction, estimate_haze_eta
 from main import app
 from notifications.features import FEATURE_COLUMNS, add_target, build_features
 from notifications.projection_trigger import predict_and_trigger
@@ -145,6 +146,10 @@ def test_haze_eta_approaching():
     assert 5.4 <= res["eta_hours"] <= 5.7
     assert res["confidence"] > 0.7
     assert "%" not in res["message"]
+    # Pesan hanya menyebut arah, tanpa jam tiba.
+    assert res["fire_direction"] == "utara"
+    assert "arah utara" in res["message"] and "jam" not in res["message"]
+    assert "estimated_arrival_utc" not in res
 
 
 def test_haze_eta_not_approaching():
@@ -378,3 +383,37 @@ def test_predict_and_trigger_falls_back_to_cams_without_full_history():
         res = predict_and_trigger(0.0, 100.0, threshold_aqi=150, current_data=_CURRENT)
     assert res["source"] == "open_meteo_forecast"
     assert res["projected_aqi"] == 95
+
+
+def test_compass_direction():
+    assert compass_direction(0) == "utara"
+    assert compass_direction(135) == "tenggara"
+    assert compass_direction(350) == "utara"
+
+
+def test_eval_haze_eta_counts_direction_and_eta():
+    base = {"city": "Uji", "target_lat": -6.2088, "target_lon": 106.8456}
+    north = {"source_lat": -5.2088, "source_lon": 106.8456, "wind_speed_kmh": 20.0}
+    events = pd.DataFrame(
+        [
+            # Angin dari utara: asap mendekat (perkiraan sekitar 5,6 jam), dan memang tiba 4 jam kemudian.
+            {**base, **north, "wind_direction_deg": 0.0, "observed_eta_hours": 4.0},
+            # Angin dari selatan: tidak mendekat, dan memang tidak tiba.
+            {
+                **base,
+                **north,
+                "wind_direction_deg": 180.0,
+                "observed_eta_hours": float("nan"),
+            },
+            # Tidak mendekat menurut model, tapi ternyata tiba.
+            {**base, **north, "wind_direction_deg": 180.0, "observed_eta_hours": 2.0},
+        ]
+    )
+    out = evaluate(events)
+    assert out["events"] == 3
+    assert out["direction"]["approaching_count"] == 1
+    assert out["direction"]["arrival_rate_when_approaching"] == 1.0
+    assert out["direction"]["arrival_rate_when_not_approaching"] == 0.5
+    assert out["direction"]["recall"] == 0.5
+    assert out["eta_hours_not_shown_to_users"]["pairs"] == 1
+    assert 1.4 <= out["eta_hours_not_shown_to_users"]["mae"] <= 1.7
