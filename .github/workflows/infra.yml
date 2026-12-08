@@ -92,6 +92,7 @@ jobs:
           VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          FIRMS_MAP_KEY: ${{ secrets.FIRMS_MAP_KEY }}
         run: |
           # Pertahankan image yang sedang jalan, kalau tidak aplikasi kembali ke image contoh.
           images=()
